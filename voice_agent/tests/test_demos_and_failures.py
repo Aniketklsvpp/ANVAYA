@@ -487,7 +487,9 @@ def test_failure_modes_handled_safely() -> None:
     adapter = _make_adapter(handler)
     adapter.hospital_id = UUID(HOSPITAL_ID)
     adapter.branch_id = UUID(BRANCH_ID)
+    adapter.call_id = UUID(CALL_ID)
     adapter.verification_token = "vt_test"
+    adapter.verified_call_id = UUID(CALL_ID)
 
     # 1. Invalid/Expired JWT
     jwt_err = asyncio.run(adapter.resolve_hospital_context(did_number="+918040001100"))
@@ -502,6 +504,7 @@ def test_failure_modes_handled_safely() -> None:
                 "journey_id": JOURNEY_ID,
                 "patient_id": PATIENT_ID,
                 "slot_id": SLOT_ID,
+                "consultation_type": "IN_PERSON",
             },
         )
     )

@@ -25,6 +25,19 @@ class SlotAvailabilityQuery:
 
 
 @dataclass(frozen=True)
+class AvailableSlot:
+    """Typed appointment slot preserving slot_id and consultation_type together."""
+
+    slot_id: str
+    consultation_type: str | None = None
+    doctor_name: str = ""
+    department_name: str = ""
+    start_time: str = ""
+    end_time: str = ""
+    available: bool = True
+
+
+@dataclass(frozen=True)
 class BackendOperationResult:
     """Neutral placeholder result returned by BackendClient implementations."""
 

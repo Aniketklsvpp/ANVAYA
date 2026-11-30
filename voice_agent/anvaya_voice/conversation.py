@@ -8,7 +8,7 @@ from dataclasses import dataclass, field
 from enum import Enum
 from typing import Any
 
-from anvaya_voice.backend.interface import BackendClient, HandoffSummary
+from anvaya_voice.backend.interface import AvailableSlot, BackendClient, HandoffSummary
 from anvaya_voice.journey import JourneyState, validate_transition
 from anvaya_voice.language import LanguageMode, detect_language
 from anvaya_voice.logging_utils import get_structured_logger, log_event
@@ -56,6 +56,7 @@ class ConversationContext:
     verified_patient_ref: str | None = None
     preferred_department: str | None = None
     preferred_time: str | None = None
+    selected_slot: AvailableSlot | None = None
     pending_action: PendingAction | None = None
     completed_actions: list[str] = field(default_factory=list)
     escalated_to_human: bool = False
@@ -164,7 +165,18 @@ class ConversationManager:
 
     def set_pending_action(self, action: PendingAction) -> None:
         """Stage an action that must be explicitly confirmed before execution."""
+        if (
+            action.action_type == "book_appointment"
+            and self.context.selected_slot is not None
+            and "consultation_type" not in action.payload
+            and self.context.selected_slot.consultation_type is not None
+        ):
+            action.payload["consultation_type"] = self.context.selected_slot.consultation_type
         self.context.pending_action = action
+
+    def select_slot(self, slot: AvailableSlot) -> None:
+        """Attach the selected typed slot (preserving slot_id + consultation_type) to context."""
+        self.context.selected_slot = slot
 
     def reconcile_backend_journey_state(
         self,

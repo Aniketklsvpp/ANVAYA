@@ -65,6 +65,7 @@ from anvaya_voice.backend.generated.models import (
 )
 from anvaya_voice.backend.generated.types import UNSET
 from anvaya_voice.backend.interface import (
+    AvailableSlot,
     BackendClient,
     BackendOperationResult,
     HandoffSummary,
@@ -98,6 +99,14 @@ class OpenAPIBackendAdapter(BackendClient):
         self.journey_id: UUID | None = None
         self.patient_id: UUID | None = None
         self.verification_token: str | None = None
+        self.verified_call_id: UUID | None = None
+        self._slot_catalog: dict[str, AvailableSlot] = {}
+
+    def clear_verification(self) -> None:
+        """Discard any call-bound verification token and verified patient reference."""
+        self.verification_token = None
+        self.verified_call_id = None
+        self.patient_id = None
 
     def _build_client(self) -> AuthenticatedClient:
         token = mint_service_jwt(
@@ -140,6 +149,12 @@ class OpenAPIBackendAdapter(BackendClient):
     def _require_verification_token(self) -> str:
         if not self.verification_token:
             raise PermissionError("Patient identity must be verified before PHI operations.")
+        if self.call_id is None or self.verified_call_id != self.call_id:
+            self.clear_verification()
+            raise PermissionError(
+                "Verification token belongs to a previous call or no active call. "
+                "Fresh verification is required on the active call."
+            )
         return self.verification_token
 
     async def resolve_hospital_context(
@@ -191,6 +206,9 @@ class OpenAPIBackendAdapter(BackendClient):
             idempotency_key=str(uuid.uuid4()),
         )
         if resp.status_code == 201 and resp.parsed and not isinstance(resp.parsed, ErrorResponse):
+            # New call: always discard any prior call-bound verification token and slot catalog.
+            self.clear_verification()
+            self._slot_catalog.clear()
             self.call_id = resp.parsed.call_id
             self.journey_id = resp.parsed.journey_id
             return BackendOperationResult(
@@ -215,6 +233,8 @@ class OpenAPIBackendAdapter(BackendClient):
             ),
             x_hospital_id=str(hid),  # type: ignore[arg-type]
         )
+        # Call ended: clear call-bound verification token locally as backend revokes it.
+        self.clear_verification()
         if resp.status_code == 200 and resp.parsed and not isinstance(resp.parsed, ErrorResponse):
             return BackendOperationResult(
                 accepted=True,
@@ -301,6 +321,7 @@ class OpenAPIBackendAdapter(BackendClient):
                 self.patient_id = resp.parsed.patient_id
                 self.journey_id = resp.parsed.journey_id
                 self.verification_token = resp.parsed.verification_token
+                self.verified_call_id = cid
             return BackendOperationResult(
                 accepted=resp.parsed.verified,
                 status_label=resp.parsed.journey_state.value,
@@ -347,6 +368,7 @@ class OpenAPIBackendAdapter(BackendClient):
             self.patient_id = resp.parsed.patient.patient_id
             self.journey_id = resp.parsed.journey_id
             self.verification_token = resp.parsed.verification_token
+            self.verified_call_id = cid
             return BackendOperationResult(
                 accepted=True,
                 status_label=resp.parsed.journey_state.value,
@@ -542,14 +564,30 @@ class OpenAPIBackendAdapter(BackendClient):
             date_to=target_date,
         )
         if resp.status_code == 200 and resp.parsed and not isinstance(resp.parsed, ErrorResponse):
+            available_slots: list[AvailableSlot] = []
+            for s in resp.parsed.slots:
+                raw_ct = getattr(s, "consultation_type", UNSET)
+                ct_str = raw_ct.value if raw_ct is not UNSET and raw_ct is not None else None
+                slot_obj = AvailableSlot(
+                    slot_id=str(s.slot_id),
+                    consultation_type=ct_str,
+                    doctor_name=str(getattr(s, "doctor_name", "") or ""),
+                    department_name=str(getattr(s, "department_name", "") or ""),
+                    start_time=str(getattr(s, "start_time", "") or ""),
+                    end_time=str(getattr(s, "end_time", "") or ""),
+                    available=bool(getattr(s, "available", True)),
+                )
+                available_slots.append(slot_obj)
+                self._slot_catalog[slot_obj.slot_id] = slot_obj
             return BackendOperationResult(
                 accepted=True,
                 status_label="available",
-                message=f"Found {len(resp.parsed.slots)} slot(s)",
+                message=f"Found {len(available_slots)} slot(s)",
                 is_mock=False,
                 details={
-                    "slot_count": len(resp.parsed.slots),
-                    "slots": [str(s.slot_id) for s in resp.parsed.slots],
+                    "slot_count": len(available_slots),
+                    "slots": [s.slot_id for s in available_slots],
+                    "available_slots": available_slots,
                 },
             )
         return self._error_result(resp.status_code, resp.parsed)
@@ -620,14 +658,38 @@ class OpenAPIBackendAdapter(BackendClient):
         if action_type == "book_appointment":
             bid = self._require_branch_id()
             v_tok = self._require_verification_token()
+            slot_id_str = str(payload["slot_id"])
+            raw_ct = payload.get("consultation_type")
+            if not raw_ct and slot_id_str in self._slot_catalog:
+                raw_ct = self._slot_catalog[slot_id_str].consultation_type
+            if not raw_ct:
+                return BackendOperationResult(
+                    accepted=False,
+                    status_label="MISSING_CONSULTATION_TYPE",
+                    message=(
+                        "Selected slot is missing consultation type metadata. "
+                        "Please re-check slot availability or choose another slot."
+                    ),
+                    is_mock=False,
+                )
+            try:
+                resolved_ct = ConsultationType(str(raw_ct))
+            except ValueError:
+                return BackendOperationResult(
+                    accepted=False,
+                    status_label="INVALID_CONSULTATION_TYPE",
+                    message=(
+                        f"Unsupported consultation type {raw_ct!r}. "
+                        "Please re-check slot availability."
+                    ),
+                    is_mock=False,
+                )
             body = BookAppointmentRequest(
                 call_id=UUID(str(payload["call_id"])),
                 journey_id=UUID(str(payload["journey_id"])),
                 patient_id=UUID(str(payload["patient_id"])),
-                slot_id=UUID(str(payload["slot_id"])),
-                consultation_type=ConsultationType(
-                    payload.get("consultation_type", "IN_PERSON")
-                ),
+                slot_id=UUID(slot_id_str),
+                consultation_type=resolved_ct,
                 explicit_confirmation=True,
                 confirmation_timestamp=datetime.now(timezone.utc),
             )
@@ -645,7 +707,10 @@ class OpenAPIBackendAdapter(BackendClient):
                     status_label="appointment_confirmed",
                     message="Appointment booked",
                     is_mock=False,
-                    details={"appointment_id": str(resp.parsed.appointment_id)},
+                    details={
+                        "appointment_id": str(resp.parsed.appointment_id),
+                        "consultation_type": resolved_ct.value,
+                    },
                 )
             return self._error_result(resp.status_code, resp.parsed)
 
@@ -751,9 +816,15 @@ class OpenAPIBackendAdapter(BackendClient):
             )
         return self._error_result(resp.status_code, resp.parsed)
 
-    @staticmethod
-    def _error_result(status_code: int, parsed: Any) -> BackendOperationResult:
+    def _error_result(self, status_code: int, parsed: Any) -> BackendOperationResult:
         if isinstance(parsed, ErrorResponse):
+            if status_code in (401, 403) and parsed.error.code in {
+                "PATIENT_NOT_VERIFIED",
+                "VERIFICATION_TOKEN_EXPIRED",
+                "VERIFICATION_REVOKED",
+                "VERIFICATION_CALL_MISMATCH",
+            }:
+                self.clear_verification()
             return BackendOperationResult(
                 accepted=False,
                 status_label=parsed.error.code,
