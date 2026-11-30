@@ -1,0 +1,1 @@
+"""ANVAYA Backend Modular Monolith."""
