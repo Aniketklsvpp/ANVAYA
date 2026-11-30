@@ -366,6 +366,48 @@ async def seed_demo_hospital(db: AsyncSession, *, base_date: date | None = None)
             "is_approved": True,
         },
     )
+    await _upsert_by_id(
+        db,
+        KnowledgeDocument,
+        UUID("12121212-1212-1212-1212-121212121203"),
+        {
+            "hospital_id": HOSPITAL_ID,
+            "branch_id": None,
+            "title": "Cashless Insurance Panel & TPA Desk",
+            "category": "INSURANCE",
+            "language": "en",
+            "content": "Cashless pre-authorization is available for Star Health, HDFC ERGO, ICICI Lombard, and CGHS panels at the Ground Floor Insurance Desk.",
+            "is_approved": True,
+        },
+    )
+    await _upsert_by_id(
+        db,
+        KnowledgeDocument,
+        UUID("12121212-1212-1212-1212-121212121204"),
+        {
+            "hospital_id": HOSPITAL_ID,
+            "branch_id": None,
+            "title": "Cardiology & General Medicine OPD Directions",
+            "category": "DIRECTIONS",
+            "language": "en",
+            "content": "Cardiology OPD is on the 2nd Floor Wing A and General Medicine OPD is on the 1st Floor Wing B at Bannerghatta Road Campus.",
+            "is_approved": True,
+        },
+    )
+    await _upsert_by_id(
+        db,
+        KnowledgeDocument,
+        UUID("12121212-1212-1212-1212-121212121299"),
+        {
+            "hospital_id": HOSPITAL_ID,
+            "branch_id": None,
+            "title": "Draft Unapproved Tariff Policy",
+            "category": "BILLING_POLICY",
+            "language": "en",
+            "content": "INTERNAL DRAFT: Unapproved experimental pricing schedule.",
+            "is_approved": False,
+        },
+    )
 
     # Sample Queue, Billing, and Report Status records
     await _upsert_by_id(
@@ -380,6 +422,20 @@ async def seed_demo_hospital(db: AsyncSession, *, base_date: date | None = None)
             "current_token": "CARD-014",
             "waiting_count": 4,
             "estimated_wait_minutes": 25,
+        },
+    )
+    await _upsert_by_id(
+        db,
+        QueueRecord,
+        UUID("60606060-6060-6060-6060-606060606002"),
+        {
+            "hospital_id": HOSPITAL_ID,
+            "branch_id": BRANCH_WFD_ID,
+            "department_id": DEPT_ORTHO_ID,
+            "doctor_id": DOC_IYER_ID,
+            "current_token": "ORTHO-007",
+            "waiting_count": 2,
+            "estimated_wait_minutes": 12,
         },
     )
     await _upsert_by_id(

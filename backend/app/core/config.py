@@ -56,6 +56,8 @@ class Settings(BaseSettings):
     hospital_default_timezone: str = "Asia/Kolkata"
     appointment_slot_hold_seconds: int = 120
     safety_rules_strict_mode: bool = True
+    sse_heartbeat_seconds: float = 15.0
+    notification_max_retries: int = 2
 
     @property
     def cors_origins_list(self) -> list[str]:

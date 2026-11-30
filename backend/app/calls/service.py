@@ -7,9 +7,10 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.audit.service import record_audit_log
-from app.common.enums import ActorType, CallStatus, JourneyState
+from app.common.enums import ActorType, CallStatus, JourneyState, RealtimeEventType
 from app.core.exceptions import AppError
 from app.core.idempotency import IdempotencyService, compute_request_hash
+from app.dashboard.events import default_event_broker, persist_realtime_event
 from app.database.base import utcnow
 from app.models.journey import CallSession, JourneyEvent, PatientJourney
 from app.models.tenant import Branch, Hospital
@@ -136,6 +137,19 @@ async def start_call_session(
         metadata={"channel": payload.channel.value, "journey_id": str(journey.id)},
     )
 
+    published_evt = await persist_realtime_event(
+        db,
+        hospital_id=hospital_id,
+        branch_id=branch_id,
+        event_type=RealtimeEventType.CALL_STARTED,
+        payload={
+            "call_id": str(call.id),
+            "journey_id": str(journey.id),
+            "channel": payload.channel.value,
+            "language": payload.language,
+        },
+    )
+
     resp_dict = _to_call_response(call, journey).model_dump(mode="json")
     if idempotency_key:
         IdempotencyService.store(
@@ -148,6 +162,7 @@ async def start_call_session(
             response_body=resp_dict,
         )
     await db.commit()
+    default_event_broker.fan_out(published_evt)
     return status.HTTP_201_CREATED, resp_dict
 
 
@@ -222,7 +237,21 @@ async def end_call_session(
         metadata={"end_reason": payload.end_reason.value, "journey_state": journey.current_state},
     )
 
+    published_evt = await persist_realtime_event(
+        db,
+        hospital_id=hospital_id,
+        branch_id=call.branch_id,
+        event_type=RealtimeEventType.CALL_ENDED,
+        payload={
+            "call_id": str(call.id),
+            "journey_id": str(journey.id),
+            "status": call.status,
+            "end_reason": payload.end_reason.value,
+        },
+    )
+
     await db.commit()
+    default_event_broker.fan_out(published_evt)
     await db.refresh(call)
     await db.refresh(journey)
     return _to_call_response(call, journey)

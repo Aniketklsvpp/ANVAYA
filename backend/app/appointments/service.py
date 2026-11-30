@@ -9,10 +9,17 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.audit.service import record_audit_log
-from app.common.enums import ActorType, AppointmentStatus, ConsultationType, JourneyState
+from app.common.enums import (
+    ActorType,
+    AppointmentStatus,
+    ConsultationType,
+    JourneyState,
+    RealtimeEventType,
+)
 from app.core.dependencies import VerifiedPatientContext
 from app.core.exceptions import AppError
 from app.core.idempotency import IdempotencyService, compute_request_hash
+from app.dashboard.events import default_event_broker, persist_realtime_event
 from app.database.base import utcnow
 from app.journey.service import apply_journey_transition
 from app.models.appointment import (
@@ -594,6 +601,20 @@ async def book_appointment(
         journey_state=JourneyState(journey.current_state),
     ).model_dump(mode="json")
 
+    published_evt = await persist_realtime_event(
+        db,
+        hospital_id=hospital_id,
+        branch_id=branch_id,
+        event_type=RealtimeEventType.APPOINTMENT_BOOKED,
+        payload={
+            "appointment_id": str(appt.id),
+            "booking_reference": appt.booking_reference,
+            "doctor_id": str(doc.id),
+            "department_id": str(dept.id),
+            "slot_id": str(slot.id),
+        },
+    )
+
     IdempotencyService.store(
         db,
         hospital_id=hospital_id,
@@ -604,6 +625,7 @@ async def book_appointment(
         response_body=resp_dict,
     )
     await db.commit()
+    default_event_broker.fan_out(published_evt)
     return status.HTTP_201_CREATED, resp_dict
 
 
@@ -766,6 +788,19 @@ async def reschedule_appointment(
         journey_state=JourneyState(journey.current_state),
     ).model_dump(mode="json")
 
+    published_evt = await persist_realtime_event(
+        db,
+        hospital_id=hospital_id,
+        branch_id=appt.branch_id,
+        event_type=RealtimeEventType.APPOINTMENT_RESCHEDULED,
+        payload={
+            "appointment_id": str(appt.id),
+            "booking_reference": appt.booking_reference,
+            "old_slot_id": str(old_slot_id),
+            "new_slot_id": str(new_slot.id),
+        },
+    )
+
     IdempotencyService.store(
         db,
         hospital_id=hospital_id,
@@ -776,6 +811,7 @@ async def reschedule_appointment(
         response_body=resp_dict,
     )
     await db.commit()
+    default_event_broker.fan_out(published_evt)
     return status.HTTP_200_OK, resp_dict
 
 
@@ -883,6 +919,18 @@ async def cancel_appointment(
         journey_state=JourneyState(journey.current_state),
     ).model_dump(mode="json")
 
+    published_evt = await persist_realtime_event(
+        db,
+        hospital_id=hospital_id,
+        branch_id=appt.branch_id,
+        event_type=RealtimeEventType.APPOINTMENT_CANCELLED,
+        payload={
+            "appointment_id": str(appt.id),
+            "booking_reference": appt.booking_reference,
+            "slot_id": str(appt.slot_id),
+        },
+    )
+
     IdempotencyService.store(
         db,
         hospital_id=hospital_id,
@@ -893,4 +941,5 @@ async def cancel_appointment(
         response_body=resp_dict,
     )
     await db.commit()
+    default_event_broker.fan_out(published_evt)
     return status.HTTP_200_OK, resp_dict

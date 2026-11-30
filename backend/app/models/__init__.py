@@ -10,6 +10,7 @@ from app.models.appointment import (
     DoctorSchedule,
 )
 from app.models.communication import Notification, NotificationAttempt
+from app.models.events import RealtimeEventRecord
 from app.models.journey import CallSession, JourneyEvent, PatientJourney
 from app.models.knowledge import KnowledgeDocument
 from app.models.operations import BillingRecord, QueueRecord, ReportStatusRecord
@@ -46,6 +47,7 @@ __all__ = [
     "EscalationRecord",
     "Notification",
     "NotificationAttempt",
+    "RealtimeEventRecord",
     "IdempotencyRecord",
     "AuditLog",
     "KnowledgeDocument",

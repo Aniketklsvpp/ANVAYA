@@ -4,11 +4,11 @@ FastAPI modular monolith serving as the deterministic system of record, tenant b
 
 ---
 
-## Current Implementation Status (Milestone 2)
+## Current Implementation Status (Milestone 3)
 
-Implemented in `backend/app/`:
+Implemented in `backend/app/` (**36 / 36 OpenAPI operations**):
 - **FastAPI Foundation (`app/main.py`, `app/core/`, `app/database/`, `app/middleware/`):** Lifespan startup/shutdown, Pydantic `Settings`, async SQLAlchemy 2.x + `asyncpg`, structured JSON logging with secret/OTP/JWT redaction, CORS, `RequestContextMiddleware`, centralized `ErrorResponse` exception handling, and `GET /api/v1/health` with DB readiness check.
-- **PostgreSQL Schema & Migrations (`app/models/`, `alembic/`):** 27 ORM tables across tenant/hospital, identity/verification, journeys/calls, appointments/slots, safety/escalations, notifications, idempotency, audit logs, knowledge, and operations fixtures, with Alembic initial migration (`0001_initial_schema`).
+- **PostgreSQL Schema & Migrations (`app/models/`, `alembic/`):** 28 ORM tables (27 domain/operational tables + `realtime_events` for durable SSE replay) with Alembic migrations (`0001_initial_schema`, `0002_realtime_events`) and GitHub Actions PostgreSQL 16 CI (`.github/workflows/backend-ci.yml`).
 - **Tenant & Auth Layer (`app/core/security.py`, `app/core/dependencies.py`):** Short-lived service & supervisor JWT verification (`iss`, `aud`, `sub`, `iat`, `exp`, `hospital_id`, `branch_id`, `scopes`, explicit algorithm allowlist), `X-Hospital-ID` / `X-Branch-ID` isolation, and `X-Verification-Token` PHI gate.
 - **Idempotency & Audit (`app/core/idempotency.py`, `app/audit/`):** Tenant-scoped `Idempotency-Key` storage/replay (`409 IDEMPOTENCY_KEY_CONFLICT` on payload mismatch) and append-only `audit_logs` writer.
 - **Implemented API Domains (`app/api/v1/`):**
@@ -17,9 +17,15 @@ Implemented in `backend/app/`:
   - Patient lookup, OTP verification & registration: `POST /api/v1/patients/lookup`, `POST /api/v1/patients/verification/start`, `POST /api/v1/patients/verification/verify`, `GET /api/v1/patients/{patient_id}`, `POST /api/v1/patients`
   - Persistent 15-state journeys: `GET /api/v1/journeys/{journey_id}`, `POST /api/v1/journeys/{journey_id}/transitions`, `GET /api/v1/journeys/{journey_id}/history`
   - Discovery & transactional appointments: `GET /api/v1/departments`, `GET /api/v1/doctors`, `GET /api/v1/appointments/availability`, `GET /api/v1/appointments`, `POST /api/v1/appointments`, `GET /api/v1/appointments/{appointment_id}`, `POST /api/v1/appointments/{appointment_id}/reschedule`, `POST /api/v1/appointments/{appointment_id}/cancel`
-- **Synthetic Seed Data (`app/seed.py`):** Idempotent seeding for `Anvaya Multispecialty Hospital` (`anvaya-blr`), 2 branches, 4 departments, 4 doctors, slots, synthetic returning & provisional patients, knowledge docs, and queue/billing/report samples.
+  - Deterministic Safety Engine (`app/safety/`, `../data/safety_rules.json`): `POST /api/v1/safety/evaluate` (independent of Gemini/LLMs, versioned red-flag rules)
+  - Human Escalation (`app/escalations/`): `POST /api/v1/escalations`, `GET /api/v1/escalations/{escalation_id}`, `POST /api/v1/escalations/{escalation_id}/resolve` (supervisor-only)
+  - Approved Knowledge (`app/knowledge/`): `POST /api/v1/knowledge/query` (adapter-based baseline with `DO_NOT_FABRICATE` fallback; pgvector placeholder prepared)
+  - Hospital Operations (`app/operations/`): `GET /api/v1/operations/queues`, `GET /api/v1/operations/billing`, `GET /api/v1/operations/reports`
+  - Notifications (`app/notifications/`): `POST /api/v1/notifications` (durable attempts, retry tracking, mock provider)
+  - Supervisor Dashboard & Real-Time SSE (`app/dashboard/`): `GET /api/v1/dashboard/overview`, `GET /api/v1/dashboard/calls`, `GET /api/v1/dashboard/escalations`, `GET /api/v1/dashboard/audit-logs`, `GET /api/v1/events/stream` (`Last-Event-ID` DB replay + heartbeats)
+- **Synthetic Seed Data (`app/seed.py`):** Idempotent seeding for `Anvaya Multispecialty Hospital` (`anvaya-blr`), 2 branches, 4 departments, 4 doctors, slots, synthetic returning & provisional patients, approved & unapproved knowledge docs, and queue/billing/report samples.
 
-*Phase 7 modules (`safety/`, `escalations/`, `knowledge/`, `operations/`, `notifications/`, and dashboard SSE endpoints) have their database models and module boundaries ready and will be exposed in the next milestone.*
+*Note: External SMS/WhatsApp/Email gateways and live hospital HIS/EMR connectors use clearly labelled mock/DB-backed adapters; no live third-party provider calls are claimed.*
 
 ---
 

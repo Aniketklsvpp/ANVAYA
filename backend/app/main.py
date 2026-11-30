@@ -17,6 +17,7 @@ from app.core.exceptions import (
     validation_exception_handler,
 )
 from app.core.logging import configure_logging
+from app.dashboard.events import default_event_broker
 from app.database.session import AsyncSessionLocal, check_db_health, engine
 from app.middleware.request_context import RequestContextMiddleware
 
@@ -53,6 +54,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.settings = cfg
     app.state.engine = engine
     app.state.session_factory = AsyncSessionLocal
+    app.state.event_broker = default_event_broker
 
     app.add_middleware(RequestContextMiddleware)
     app.add_middleware(

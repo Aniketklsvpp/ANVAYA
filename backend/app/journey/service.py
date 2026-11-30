@@ -7,9 +7,10 @@ from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.audit.service import record_audit_log
-from app.common.enums import ActorType, JourneyState
+from app.common.enums import ActorType, JourneyState, RealtimeEventType
 from app.core.dependencies import VerifiedPatientContext
 from app.core.exceptions import AppError
+from app.dashboard.events import default_event_broker, persist_realtime_event
 from app.database.base import utcnow
 from app.journey.state_machine import get_allowed_next_states, is_valid_transition
 from app.models.journey import CallSession, JourneyEvent, PatientJourney
@@ -267,7 +268,21 @@ async def transition_journey_endpoint(
         metadata=payload.metadata,
         verified_ctx=verified_ctx,
     )
+    published_evt = await persist_realtime_event(
+        db,
+        hospital_id=hospital_id,
+        branch_id=journey.branch_id,
+        event_type=RealtimeEventType.JOURNEY_TRANSITIONED,
+        payload={
+            "journey_id": str(journey.id),
+            "call_id": str(payload.call_id),
+            "from_state": journey.previous_state,
+            "to_state": journey.current_state,
+            "intent": journey.intent,
+        },
+    )
     await db.commit()
+    default_event_broker.fan_out(published_evt)
     await db.refresh(journey)
 
     is_verified = bool(
