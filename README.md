@@ -66,16 +66,14 @@ ANVAYA/
 
 ## Current Milestone
 
-**Milestones 1, 1.1 & 1.2 — Shared Architecture, OpenAPI Validation & Person 2 Handoff (Ready for Review)**
+**Milestones 1, 2 & 3 — Complete Backend Implementation & OpenAPI Parity (Ready for Integration)**
 
-Delivered:
-- Modular repository layout with `voice_agent/` recognized as Person 2's canonical Python voice workspace
-- Complete architecture and 15-state patient-journey specification ([docs/architecture.md](docs/architecture.md))
-- Validated OpenAPI 3.0.3 specification ([contracts/openapi.yaml](contracts/openapi.yaml), 36 operations, `openapi-spec-validator` passing) and integration guide ([docs/api-contracts.md](docs/api-contracts.md))
-- Integration decisions ([docs/integration-decisions.md](docs/integration-decisions.md)) and Person 2 handoff & review checklist ([docs/person-2-integration-handoff.md](docs/person-2-integration-handoff.md))
-- Common project configuration files (`.gitignore`, `.env.example`, `backend/pyproject.toml`)
+Implemented on `feature/backend-platform`:
+- Complete architecture, 15-state journey spec, integration decisions, and validated OpenAPI 3.0.3 contract ([contracts/openapi.yaml](contracts/openapi.yaml))
+- FastAPI modular monolith (`backend/app/`) implementing all **36 / 36** OpenAPI operations: Hospitals, Calls, Patient Lookup/OTP Verification/Registration, 15-state Journeys, Discovery, Atomic Appointments, Deterministic Safety (`data/safety_rules.json`), Escalations, Approved Knowledge (`DO_NOT_FABRICATE`), Operations (Queues/Billing/Reports), Notifications (mock provider + retry attempts), Supervisor Dashboard, and persistent DB-backed SSE (`GET /api/v1/events/stream` with `Last-Event-ID` replay)
+- PostgreSQL 16 Docker Compose (`docker-compose.yml`), Alembic migrations (`0001_initial_schema`, `0002_realtime_events`), repeatable seed script (`backend/app/seed.py`), and PostgreSQL 16 CI workflow (`.github/workflows/backend-ci.yml`)
 
-*Note: Runtime FastAPI endpoints, database models/migrations, and HIS integrations are intentionally not implemented yet; they begin in Milestone 2 after Person 2 contract sign-off.*
+*Note: External SMS/WhatsApp/Email gateways and live HIS/EMR integrations run through mock/DB-backed adapters for development and testing.*
 
 ---
 

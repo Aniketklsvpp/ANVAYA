@@ -1,0 +1,162 @@
+{
+  "ruleset_version": "1.0.0",
+  "disclaimer": "Deterministic administrative and triage routing rules only. Not a medical diagnosis system.",
+  "rules": [
+    {
+      "rule_id": "RED_FLAG_CHEST_PAIN",
+      "category": "CARDIAC",
+      "severity": "CRITICAL",
+      "action": "IMMEDIATE_ESCALATION",
+      "phrases": [
+        "chest pain",
+        "chest tightness",
+        "crushing pain in chest",
+        "pain radiating to left arm",
+        "seene mein dard",
+        "chhati mein dard"
+      ],
+      "guidance": "Advise calling emergency services (108) or going to the nearest emergency department immediately while connecting to hospital triage staff."
+    },
+    {
+      "rule_id": "RED_FLAG_BREATHING",
+      "category": "RESPIRATORY",
+      "severity": "CRITICAL",
+      "action": "IMMEDIATE_ESCALATION",
+      "phrases": [
+        "cannot breathe",
+        "can't breathe",
+        "difficulty breathing",
+        "shortness of breath",
+        "gasping for air",
+        "saans nahi aa rahi",
+        "saans lene mein takleef"
+      ],
+      "guidance": "Advise calling emergency services (108) or visiting the nearest emergency department immediately while connecting to hospital triage staff."
+    },
+    {
+      "rule_id": "RED_FLAG_STROKE_NEURO",
+      "category": "NEUROLOGICAL",
+      "severity": "CRITICAL",
+      "action": "IMMEDIATE_ESCALATION",
+      "phrases": [
+        "slurred speech",
+        "face drooping",
+        "sudden weakness on one side",
+        "seizure",
+        "convulsions",
+        "unconscious",
+        "passed out",
+        "not waking up",
+        "behosh"
+      ],
+      "guidance": "Advise calling emergency services (108) or going to the nearest emergency department immediately while connecting to hospital triage staff."
+    },
+    {
+      "rule_id": "RED_FLAG_SEVERE_BLEEDING",
+      "category": "TRAUMA_BLEEDING",
+      "severity": "CRITICAL",
+      "action": "IMMEDIATE_ESCALATION",
+      "phrases": [
+        "heavy bleeding",
+        "severe bleeding",
+        "bleeding won't stop",
+        "vomiting blood",
+        "coughing up blood",
+        "bahut khoon"
+      ],
+      "guidance": "Advise calling emergency services (108) or going to the nearest emergency department immediately while connecting to hospital triage staff."
+    },
+    {
+      "rule_id": "RED_FLAG_SELF_HARM",
+      "category": "SELF_HARM",
+      "severity": "CRITICAL",
+      "action": "IMMEDIATE_ESCALATION",
+      "phrases": [
+        "kill myself",
+        "end my life",
+        "suicidal",
+        "want to die",
+        "hurt myself",
+        "overdose"
+      ],
+      "guidance": "Respond calmly, express support, advise immediate emergency support or crisis helpline, and connect immediately to hospital triage staff."
+    },
+    {
+      "rule_id": "RED_FLAG_ANAPHYLAXIS",
+      "category": "ANAPHYLAXIS",
+      "severity": "CRITICAL",
+      "action": "IMMEDIATE_ESCALATION",
+      "phrases": [
+        "throat swelling",
+        "tongue swelling",
+        "severe allergic reaction",
+        "lips turning blue"
+      ],
+      "guidance": "Advise calling emergency services (108) or going to the nearest emergency department immediately while connecting to hospital triage staff."
+    },
+    {
+      "rule_id": "RED_FLAG_PEDIATRIC_URGENT",
+      "category": "PEDIATRIC_URGENT",
+      "severity": "HIGH",
+      "action": "IMMEDIATE_ESCALATION",
+      "phrases": [
+        "baby not responding",
+        "infant high fever",
+        "child limp",
+        "newborn fever"
+      ],
+      "guidance": "Connect immediately to hospital pediatric triage staff and advise urgent emergency evaluation if the child is unresponsive."
+    },
+    {
+      "rule_id": "URGENT_MODERATE_SYMPTOMS",
+      "category": "CARDIAC",
+      "severity": "MODERATE",
+      "action": "RECOMMEND_URGENT_CARE",
+      "phrases": [
+        "high fever",
+        "persistent vomiting",
+        "severe pain",
+        "dizziness",
+        "fainting spell"
+      ],
+      "guidance": "Do not provide medical advice. Recommend prompt evaluation by a qualified clinician and offer urgent appointment or human triage desk assistance."
+    },
+    {
+      "rule_id": "LOW_NON_URGENT_SYMPTOMS",
+      "category": "RESPIRATORY",
+      "severity": "LOW",
+      "action": "CONTINUE",
+      "phrases": [
+        "mild fever",
+        "sore throat",
+        "runny nose",
+        "mild cough"
+      ],
+      "guidance": "Do not diagnose or prescribe. Proceed with booking an outpatient consultation or offer human desk support if symptoms worsen."
+    },
+    {
+      "rule_id": "EXPLICIT_HUMAN_STAFF_REQUEST",
+      "category": "EXPLICIT_HUMAN_REQUEST",
+      "severity": "MODERATE",
+      "action": "IMMEDIATE_ESCALATION",
+      "phrases": [
+        "speak to a human",
+        "talk to a human",
+        "human receptionist",
+        "transfer to staff",
+        "talk to a person",
+        "real person",
+        "supervisor",
+        "insaan se baat"
+      ],
+      "guidance": "Acknowledge the request politely and hand off immediately to hospital reception staff."
+    }
+  ],
+  "distress_phrases": [
+    "please help me right now",
+    "i am panicking",
+    "terrified",
+    "scared and alone",
+    "emergency help"
+  ]
+}
