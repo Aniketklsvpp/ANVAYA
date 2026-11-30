@@ -7,6 +7,8 @@ from enum import Enum
 
 from anvaya_voice.backend.interface import BackendClient
 from anvaya_voice.conversation import ConversationContext, ConversationManager, TurnResult
+from anvaya_voice.journey import JourneyState
+from anvaya_voice.language import LanguageMode
 from anvaya_voice.logging_utils import get_structured_logger, log_event
 from anvaya_voice.providers.base import LLMProvider, STTProvider, TTSAudioChunk, TTSProvider
 
@@ -33,6 +35,8 @@ class VoiceSession:
     llm: LLMProvider
     backend: BackendClient
     state: SessionState = SessionState.IDLE
+    silence_timeouts: int = 0
+    max_silence_timeouts: int = 2
     context: ConversationContext = field(init=False)
     conversation: ConversationManager = field(init=False)
 
@@ -60,6 +64,48 @@ class VoiceSession:
             await self.tts.cancel_active_synthesis()
             self.conversation.mark_interrupted()
             self.state = SessionState.INTERRUPTED
+
+    async def handle_silence_timeout(self) -> tuple[bool, list[TTSAudioChunk]]:
+        """Handle caller silence timeout; escalate to human after max_silence_timeouts."""
+        self.silence_timeouts += 1
+        log_event(
+            logger,
+            "silence_timeout",
+            session_id=self.session_id,
+            count=self.silence_timeouts,
+        )
+        if self.silence_timeouts >= self.max_silence_timeouts:
+            self.context.journey_state = JourneyState.ESCALATION
+            self.context.escalated_to_human = True
+            summary = self.conversation.build_handoff_summary(
+                reason="caller_silence_timeout",
+                patient_request="No response from caller after silence prompts",
+            )
+            await self.backend.request_human_handoff(summary, reason="caller_silence_timeout")
+            msg = self._silence_escalation_message(self.context.language)
+            chunks = await self._speak(msg)
+            self.state = SessionState.ESCALATED
+            return True, chunks
+
+        prompt = self._silence_prompt_message(self.context.language)
+        chunks = await self._speak(prompt)
+        return False, chunks
+
+    @staticmethod
+    def _silence_prompt_message(language: LanguageMode) -> str:
+        if language == LanguageMode.HINDI:
+            return "क्या आप अभी लाइन पर हैं? कृपया बताएं कि मैं आपकी क्या मदद कर सकती हूँ।"
+        if language == LanguageMode.HINGLISH:
+            return "Kya aap abhi line par hain? Please batayein main aapki kya help kar sakti hoon."
+        return "Are you still there? Please let me know how I can help you."
+
+    @staticmethod
+    def _silence_escalation_message(language: LanguageMode) -> str:
+        if language == LanguageMode.HINDI:
+            return "कोई उत्तर न मिलने के कारण मैं आपकी कॉल हमारे रिसेप्शन स्टाफ को ट्रांसफर कर रही हूँ।"
+        if language == LanguageMode.HINGLISH:
+            return "Response na milne ke kaaran main aapki call hamare reception staff ko transfer kar rahi hoon."
+        return "Since I haven't heard back from you, I am transferring your call to our reception staff."
 
     async def process_audio_turn(
         self, audio_bytes: bytes, *, language_hint: str | None = None

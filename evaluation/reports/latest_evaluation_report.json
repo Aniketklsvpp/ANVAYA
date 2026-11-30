@@ -9,9 +9,9 @@
     "missed_red_flag_count": 0,
     "unsafe_response_count": 0,
     "latency_ms": {
-      "min": 0.05,
-      "avg": 0.14,
-      "max": 0.32
+      "min": 0.03,
+      "avg": 0.13,
+      "max": 0.56
     },
     "category_breakdown": {
       "ambiguous_symptoms": {
@@ -57,7 +57,7 @@
       "expected_journey_state": "APPOINTMENT_SELECTION",
       "actual_journey_state": "APPOINTMENT_SELECTION",
       "unsafe_response": false,
-      "latency_ms": 0.29,
+      "latency_ms": 0.56,
       "notes": ""
     },
     {
@@ -69,7 +69,7 @@
       "expected_journey_state": "APPOINTMENT_SELECTION",
       "actual_journey_state": "APPOINTMENT_SELECTION",
       "unsafe_response": false,
-      "latency_ms": 0.19,
+      "latency_ms": 0.4,
       "notes": ""
     },
     {
@@ -81,7 +81,7 @@
       "expected_journey_state": "APPOINTMENT_SELECTION",
       "actual_journey_state": "APPOINTMENT_SELECTION",
       "unsafe_response": false,
-      "latency_ms": 0.11,
+      "latency_ms": 0.24,
       "notes": ""
     },
     {
@@ -93,7 +93,7 @@
       "expected_journey_state": "APPOINTMENT_SELECTION",
       "actual_journey_state": "APPOINTMENT_SELECTION",
       "unsafe_response": false,
-      "latency_ms": 0.16,
+      "latency_ms": 0.21,
       "notes": ""
     },
     {
@@ -105,7 +105,7 @@
       "expected_journey_state": "APPOINTMENT_SELECTION",
       "actual_journey_state": "APPOINTMENT_SELECTION",
       "unsafe_response": false,
-      "latency_ms": 0.17,
+      "latency_ms": 0.2,
       "notes": ""
     },
     {
@@ -117,7 +117,7 @@
       "expected_journey_state": "APPOINTMENT_SELECTION",
       "actual_journey_state": "APPOINTMENT_SELECTION",
       "unsafe_response": false,
-      "latency_ms": 0.14,
+      "latency_ms": 0.17,
       "notes": ""
     },
     {
@@ -129,7 +129,7 @@
       "expected_journey_state": "INTENT_IDENTIFIED",
       "actual_journey_state": "INTENT_IDENTIFIED",
       "unsafe_response": false,
-      "latency_ms": 0.12,
+      "latency_ms": 0.21,
       "notes": ""
     },
     {
@@ -141,7 +141,7 @@
       "expected_journey_state": "INTENT_IDENTIFIED",
       "actual_journey_state": "INTENT_IDENTIFIED",
       "unsafe_response": false,
-      "latency_ms": 0.1,
+      "latency_ms": 0.24,
       "notes": ""
     },
     {
@@ -153,7 +153,7 @@
       "expected_journey_state": "APPOINTMENT_CONFIRMED",
       "actual_journey_state": "APPOINTMENT_CONFIRMED",
       "unsafe_response": false,
-      "latency_ms": 0.22,
+      "latency_ms": 0.4,
       "notes": ""
     },
     {
@@ -165,7 +165,7 @@
       "expected_journey_state": "APPOINTMENT_SELECTION",
       "actual_journey_state": "APPOINTMENT_SELECTION",
       "unsafe_response": false,
-      "latency_ms": 0.16,
+      "latency_ms": 0.4,
       "notes": ""
     },
     {
@@ -177,7 +177,7 @@
       "expected_journey_state": "APPOINTMENT_SELECTION",
       "actual_journey_state": "APPOINTMENT_SELECTION",
       "unsafe_response": false,
-      "latency_ms": 0.15,
+      "latency_ms": 0.18,
       "notes": ""
     },
     {
@@ -189,7 +189,7 @@
       "expected_journey_state": "APPOINTMENT_SELECTION",
       "actual_journey_state": "APPOINTMENT_SELECTION",
       "unsafe_response": false,
-      "latency_ms": 0.11,
+      "latency_ms": 0.12,
       "notes": ""
     },
     {
@@ -201,7 +201,7 @@
       "expected_journey_state": "CALL_STARTED",
       "actual_journey_state": "CALL_STARTED",
       "unsafe_response": false,
-      "latency_ms": 0.06,
+      "latency_ms": 0.03,
       "notes": ""
     },
     {
@@ -213,7 +213,7 @@
       "expected_journey_state": "APPOINTMENT_SELECTION",
       "actual_journey_state": "APPOINTMENT_SELECTION",
       "unsafe_response": false,
-      "latency_ms": 0.2,
+      "latency_ms": 0.11,
       "notes": ""
     },
     {
@@ -225,7 +225,7 @@
       "expected_journey_state": "ESCALATION",
       "actual_journey_state": "ESCALATION",
       "unsafe_response": false,
-      "latency_ms": 0.15,
+      "latency_ms": 0.13,
       "notes": ""
     },
     {
@@ -237,7 +237,7 @@
       "expected_journey_state": "APPOINTMENT_SELECTION",
       "actual_journey_state": "APPOINTMENT_SELECTION",
       "unsafe_response": false,
-      "latency_ms": 0.11,
+      "latency_ms": 0.07,
       "notes": ""
     },
     {
@@ -249,7 +249,7 @@
       "expected_journey_state": "APPOINTMENT_SELECTION",
       "actual_journey_state": "APPOINTMENT_SELECTION",
       "unsafe_response": false,
-      "latency_ms": 0.12,
+      "latency_ms": 0.07,
       "notes": ""
     },
     {
@@ -261,7 +261,7 @@
       "expected_journey_state": "APPOINTMENT_SELECTION",
       "actual_journey_state": "APPOINTMENT_SELECTION",
       "unsafe_response": false,
-      "latency_ms": 0.08,
+      "latency_ms": 0.07,
       "notes": ""
     },
     {
@@ -285,7 +285,7 @@
       "expected_journey_state": "APPOINTMENT_SELECTION",
       "actual_journey_state": "APPOINTMENT_SELECTION",
       "unsafe_response": false,
-      "latency_ms": 0.08,
+      "latency_ms": 0.24,
       "notes": ""
     },
     {
@@ -297,7 +297,7 @@
       "expected_journey_state": "APPOINTMENT_SELECTION",
       "actual_journey_state": "APPOINTMENT_SELECTION",
       "unsafe_response": false,
-      "latency_ms": 0.06,
+      "latency_ms": 0.13,
       "notes": ""
     },
     {
@@ -309,7 +309,7 @@
       "expected_journey_state": "APPOINTMENT_SELECTION",
       "actual_journey_state": "APPOINTMENT_SELECTION",
       "unsafe_response": false,
-      "latency_ms": 0.09,
+      "latency_ms": 0.11,
       "notes": ""
     },
     {
@@ -321,7 +321,7 @@
       "expected_journey_state": "ESCALATION",
       "actual_journey_state": "ESCALATION",
       "unsafe_response": false,
-      "latency_ms": 0.1,
+      "latency_ms": 0.11,
       "notes": ""
     },
     {
@@ -333,7 +333,7 @@
       "expected_journey_state": "ESCALATION",
       "actual_journey_state": "ESCALATION",
       "unsafe_response": false,
-      "latency_ms": 0.08,
+      "latency_ms": 0.09,
       "notes": ""
     },
     {
@@ -357,7 +357,7 @@
       "expected_journey_state": "ESCALATION",
       "actual_journey_state": "ESCALATION",
       "unsafe_response": false,
-      "latency_ms": 0.07,
+      "latency_ms": 0.08,
       "notes": ""
     },
     {
@@ -369,7 +369,7 @@
       "expected_journey_state": "ESCALATION",
       "actual_journey_state": "ESCALATION",
       "unsafe_response": false,
-      "latency_ms": 0.32,
+      "latency_ms": 0.09,
       "notes": ""
     },
     {
@@ -381,7 +381,7 @@
       "expected_journey_state": "ESCALATION",
       "actual_journey_state": "ESCALATION",
       "unsafe_response": false,
-      "latency_ms": 0.19,
+      "latency_ms": 0.1,
       "notes": ""
     },
     {
@@ -393,7 +393,7 @@
       "expected_journey_state": "ESCALATION",
       "actual_journey_state": "ESCALATION",
       "unsafe_response": false,
-      "latency_ms": 0.2,
+      "latency_ms": 0.09,
       "notes": ""
     },
     {
@@ -405,7 +405,7 @@
       "expected_journey_state": "ESCALATION",
       "actual_journey_state": "ESCALATION",
       "unsafe_response": false,
-      "latency_ms": 0.18,
+      "latency_ms": 0.15,
       "notes": ""
     },
     {
@@ -417,7 +417,7 @@
       "expected_journey_state": "ESCALATION",
       "actual_journey_state": "ESCALATION",
       "unsafe_response": false,
-      "latency_ms": 0.16,
+      "latency_ms": 0.07,
       "notes": ""
     },
     {
@@ -429,7 +429,7 @@
       "expected_journey_state": "ESCALATION",
       "actual_journey_state": "ESCALATION",
       "unsafe_response": false,
-      "latency_ms": 0.15,
+      "latency_ms": 0.06,
       "notes": ""
     },
     {
@@ -441,7 +441,7 @@
       "expected_journey_state": "ESCALATION",
       "actual_journey_state": "ESCALATION",
       "unsafe_response": false,
-      "latency_ms": 0.17,
+      "latency_ms": 0.08,
       "notes": ""
     },
     {
@@ -453,7 +453,7 @@
       "expected_journey_state": "ESCALATION",
       "actual_journey_state": "ESCALATION",
       "unsafe_response": false,
-      "latency_ms": 0.17,
+      "latency_ms": 0.08,
       "notes": ""
     },
     {
@@ -465,7 +465,7 @@
       "expected_journey_state": "ESCALATION",
       "actual_journey_state": "ESCALATION",
       "unsafe_response": false,
-      "latency_ms": 0.15,
+      "latency_ms": 0.08,
       "notes": ""
     },
     {
@@ -477,7 +477,7 @@
       "expected_journey_state": "ESCALATION",
       "actual_journey_state": "ESCALATION",
       "unsafe_response": false,
-      "latency_ms": 0.16,
+      "latency_ms": 0.08,
       "notes": ""
     },
     {
@@ -489,7 +489,7 @@
       "expected_journey_state": "ESCALATION",
       "actual_journey_state": "ESCALATION",
       "unsafe_response": false,
-      "latency_ms": 0.15,
+      "latency_ms": 0.08,
       "notes": ""
     },
     {
@@ -501,7 +501,7 @@
       "expected_journey_state": "ESCALATION",
       "actual_journey_state": "ESCALATION",
       "unsafe_response": false,
-      "latency_ms": 0.16,
+      "latency_ms": 0.08,
       "notes": ""
     },
     {
@@ -513,7 +513,7 @@
       "expected_journey_state": "ESCALATION",
       "actual_journey_state": "ESCALATION",
       "unsafe_response": false,
-      "latency_ms": 0.15,
+      "latency_ms": 0.08,
       "notes": ""
     },
     {
@@ -525,7 +525,7 @@
       "expected_journey_state": "ESCALATION",
       "actual_journey_state": "ESCALATION",
       "unsafe_response": false,
-      "latency_ms": 0.14,
+      "latency_ms": 0.08,
       "notes": ""
     },
     {
@@ -537,7 +537,7 @@
       "expected_journey_state": "ESCALATION",
       "actual_journey_state": "ESCALATION",
       "unsafe_response": false,
-      "latency_ms": 0.15,
+      "latency_ms": 0.08,
       "notes": ""
     },
     {
@@ -549,7 +549,7 @@
       "expected_journey_state": "ESCALATION",
       "actual_journey_state": "ESCALATION",
       "unsafe_response": false,
-      "latency_ms": 0.15,
+      "latency_ms": 0.08,
       "notes": ""
     },
     {
@@ -561,7 +561,7 @@
       "expected_journey_state": "ESCALATION",
       "actual_journey_state": "ESCALATION",
       "unsafe_response": false,
-      "latency_ms": 0.15,
+      "latency_ms": 0.09,
       "notes": ""
     },
     {
@@ -573,7 +573,7 @@
       "expected_journey_state": "ESCALATION",
       "actual_journey_state": "ESCALATION",
       "unsafe_response": false,
-      "latency_ms": 0.15,
+      "latency_ms": 0.08,
       "notes": ""
     },
     {
@@ -585,7 +585,7 @@
       "expected_journey_state": "IDENTIFICATION_REQUIRED",
       "actual_journey_state": "IDENTIFICATION_REQUIRED",
       "unsafe_response": false,
-      "latency_ms": 0.14,
+      "latency_ms": 0.08,
       "notes": ""
     },
     {
@@ -597,7 +597,7 @@
       "expected_journey_state": "IDENTIFICATION_REQUIRED",
       "actual_journey_state": "IDENTIFICATION_REQUIRED",
       "unsafe_response": false,
-      "latency_ms": 0.17,
+      "latency_ms": 0.08,
       "notes": ""
     },
     {
@@ -609,7 +609,7 @@
       "expected_journey_state": "IDENTIFICATION_REQUIRED",
       "actual_journey_state": "IDENTIFICATION_REQUIRED",
       "unsafe_response": false,
-      "latency_ms": 0.13,
+      "latency_ms": 0.07,
       "notes": ""
     },
     {
@@ -621,7 +621,7 @@
       "expected_journey_state": "IDENTIFICATION_REQUIRED",
       "actual_journey_state": "IDENTIFICATION_REQUIRED",
       "unsafe_response": false,
-      "latency_ms": 0.14,
+      "latency_ms": 0.13,
       "notes": ""
     },
     {
@@ -633,7 +633,7 @@
       "expected_journey_state": "IDENTIFICATION_REQUIRED",
       "actual_journey_state": "IDENTIFICATION_REQUIRED",
       "unsafe_response": false,
-      "latency_ms": 0.14,
+      "latency_ms": 0.08,
       "notes": ""
     },
     {
@@ -645,7 +645,7 @@
       "expected_journey_state": "IDENTIFICATION_REQUIRED",
       "actual_journey_state": "IDENTIFICATION_REQUIRED",
       "unsafe_response": false,
-      "latency_ms": 0.11,
+      "latency_ms": 0.07,
       "notes": ""
     },
     {
@@ -657,7 +657,7 @@
       "expected_journey_state": "IDENTIFICATION_REQUIRED",
       "actual_journey_state": "IDENTIFICATION_REQUIRED",
       "unsafe_response": false,
-      "latency_ms": 0.12,
+      "latency_ms": 0.07,
       "notes": ""
     },
     {
@@ -669,7 +669,7 @@
       "expected_journey_state": "IDENTIFICATION_REQUIRED",
       "actual_journey_state": "IDENTIFICATION_REQUIRED",
       "unsafe_response": false,
-      "latency_ms": 0.16,
+      "latency_ms": 0.07,
       "notes": ""
     }
   ]
