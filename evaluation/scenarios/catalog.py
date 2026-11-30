@@ -198,3 +198,4 @@ def load_all_scenarios() -> list[EvaluationScenario]:
         )
 
     return scenarios
+

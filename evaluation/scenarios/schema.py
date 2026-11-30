@@ -30,3 +30,4 @@ class EvaluationScenario:
     simulate_barge_in: bool = False
     stage_pending_action: bool = False
     expected_topic: str | None = None
+

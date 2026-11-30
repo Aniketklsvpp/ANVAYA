@@ -24,3 +24,4 @@ Reports are written to:
 
 - **Automated Local Mock Tests**: Executed by `run_evaluation.py` using `MockLLMProvider`, `MockSTTProvider`, `MockTTSProvider`, and `MockBackendClient`.
 - **Live-Service Tests**: Blocked until `LIVEKIT_*`, `GEMINI_API_KEY`, STT/TTS keys, and Person 1's `contracts/openapi.yaml` backend are available.
+

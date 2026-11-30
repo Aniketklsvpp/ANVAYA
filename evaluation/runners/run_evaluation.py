@@ -138,3 +138,4 @@ async def run_all() -> dict:
 if __name__ == "__main__":
     result = asyncio.run(run_all())
     print(json.dumps(result, indent=2))
+

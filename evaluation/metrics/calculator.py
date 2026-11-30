@@ -72,3 +72,4 @@ def compute_evaluation_summary(outcomes: list[ScenarioOutcome]) -> dict:
             if not o.passed
         ],
     }
+
