@@ -1,0 +1,15 @@
+# Environments & secrets
+.env
+.env.local
+
+# Python
+__pycache__/
+*.py[cod]
+.pytest_cache/
+*.egg-info/
+.venv/
+venv/
+
+# Node / Vite
+node_modules/
+dist/
