@@ -11,14 +11,17 @@ from datetime import date, datetime, timezone
 from typing import Any
 from uuid import UUID
 
+import httpx2
+
 from anvaya_voice.backend.auth import mint_service_jwt
 from anvaya_voice.backend.generated.api.appointments import (
     book_appointment,
     cancel_appointment,
     get_appointment_availability,
+    list_patient_appointments,
     reschedule_appointment,
 )
-from anvaya_voice.backend.generated.api.calls import start_call_session
+from anvaya_voice.backend.generated.api.calls import end_call_session, start_call_session
 from anvaya_voice.backend.generated.api.discovery import list_departments, list_doctors
 from anvaya_voice.backend.generated.api.escalations import create_escalation
 from anvaya_voice.backend.generated.api.hospitals import resolve_hospital
@@ -39,6 +42,8 @@ from anvaya_voice.backend.generated.models import (
     ConsultationType,
     CreateEscalationRequest,
     CreateEscalationRequestReasonCode,
+    EndCallRequest,
+    EndCallRequestEndReason,
     ErrorResponse,
     JourneyState as GenJourneyState,
     JourneyTransitionRequest,
@@ -74,9 +79,15 @@ class OpenAPIBackendAdapter(BackendClient):
 
     is_mock_client: bool = False
 
-    def __init__(self, config: BackendConfig) -> None:
+    def __init__(
+        self,
+        config: BackendConfig,
+        *,
+        async_httpx_client: httpx2.AsyncClient | None = None,
+    ) -> None:
         config.require_configured()
         self._config = config
+        self._async_httpx_client = async_httpx_client
         self.hospital_id: UUID | None = (
             UUID(config.hospital_id) if config.hospital_id else None
         )
@@ -85,6 +96,7 @@ class OpenAPIBackendAdapter(BackendClient):
         )
         self.call_id: UUID | None = None
         self.journey_id: UUID | None = None
+        self.patient_id: UUID | None = None
         self.verification_token: str | None = None
 
     def _build_client(self) -> AuthenticatedClient:
@@ -97,20 +109,33 @@ class OpenAPIBackendAdapter(BackendClient):
             branch_id=str(self.branch_id) if self.branch_id else None,
             call_id=str(self.call_id) if self.call_id else None,
         )
-        return AuthenticatedClient(
+        client = AuthenticatedClient(
             base_url=self._config.base_url.rstrip("/"),
             token=token,
         )
+        if self._async_httpx_client is not None:
+            client.set_async_httpx_client(self._async_httpx_client)
+        return client
 
     def _require_hospital_id(self) -> UUID:
         if self.hospital_id is None:
-            raise RuntimeError("Hospital ID must be resolved via resolve_hospital() first.")
+            raise RuntimeError("Hospital ID must be resolved via resolve_hospital_context() first.")
         return self.hospital_id
 
     def _require_branch_id(self) -> UUID:
         if self.branch_id is None:
             raise RuntimeError("Branch ID is required for this branch-scoped operation.")
         return self.branch_id
+
+    def _require_call_id(self) -> UUID:
+        if self.call_id is None:
+            raise RuntimeError("Call session must be started via start_call() first.")
+        return self.call_id
+
+    def _require_journey_id(self) -> UUID:
+        if self.journey_id is None:
+            raise RuntimeError("Journey ID is required.")
+        return self.journey_id
 
     def _require_verification_token(self) -> str:
         if not self.verification_token:
@@ -161,8 +186,8 @@ class OpenAPIBackendAdapter(BackendClient):
         resp = await start_call_session.asyncio_detailed(
             client=client,
             body=body,
-            x_hospital_id=hid,
-            x_branch_id=self.branch_id if self.branch_id else UNSET,
+            x_hospital_id=str(hid),  # type: ignore[arg-type]
+            x_branch_id=str(self.branch_id) if self.branch_id else UNSET,  # type: ignore[arg-type]
             idempotency_key=str(uuid.uuid4()),
         )
         if resp.status_code == 201 and resp.parsed and not isinstance(resp.parsed, ErrorResponse):
@@ -174,6 +199,301 @@ class OpenAPIBackendAdapter(BackendClient):
                 message="Call session created",
                 is_mock=False,
                 details={"call_id": str(self.call_id), "journey_id": str(self.journey_id)},
+            )
+        return self._error_result(resp.status_code, resp.parsed)
+
+    async def end_call(self, *, end_reason: str = "COMPLETED", duration_seconds: int = 0) -> BackendOperationResult:
+        hid = self._require_hospital_id()
+        cid = self._require_call_id()
+        client = self._build_client()
+        resp = await end_call_session.asyncio_detailed(
+            call_id=cid,
+            client=client,
+            body=EndCallRequest(
+                end_reason=EndCallRequestEndReason(end_reason),
+                duration_seconds=duration_seconds,
+            ),
+            x_hospital_id=str(hid),  # type: ignore[arg-type]
+        )
+        if resp.status_code == 200 and resp.parsed and not isinstance(resp.parsed, ErrorResponse):
+            return BackendOperationResult(
+                accepted=True,
+                status_label=resp.parsed.status.value,
+                message="Call session ended",
+                is_mock=False,
+            )
+        return self._error_result(resp.status_code, resp.parsed)
+
+    async def lookup_patient(
+        self, *, phone_number: str | None = None, mrn: str | None = None
+    ) -> BackendOperationResult:
+        hid = self._require_hospital_id()
+        cid = self._require_call_id()
+        client = self._build_client()
+        resp = await lookup_patient_candidate.asyncio_detailed(
+            client=client,
+            body=PatientLookupRequest(
+                call_id=cid,
+                phone_number=phone_number if phone_number else UNSET,
+                mrn=mrn if mrn else UNSET,
+            ),
+            x_hospital_id=str(hid),  # type: ignore[arg-type]
+        )
+        if resp.status_code == 200 and resp.parsed and not isinstance(resp.parsed, ErrorResponse):
+            return BackendOperationResult(
+                accepted=True,
+                status_label="match_found" if resp.parsed.match_found else "no_match",
+                message="Patient lookup completed",
+                is_mock=False,
+                details={
+                    "match_found": resp.parsed.match_found,
+                    "candidate_ref": resp.parsed.candidate_ref if resp.parsed.candidate_ref is not UNSET else None,
+                    "masked_contact_hint": resp.parsed.masked_contact_hint if resp.parsed.masked_contact_hint is not UNSET else None,
+                },
+            )
+        return self._error_result(resp.status_code, resp.parsed)
+
+    async def start_verification(
+        self, *, candidate_ref: str, method: str = "SMS_OTP"
+    ) -> BackendOperationResult:
+        hid = self._require_hospital_id()
+        cid = self._require_call_id()
+        client = self._build_client()
+        resp = await start_patient_verification.asyncio_detailed(
+            client=client,
+            body=StartVerificationRequest(
+                call_id=cid,
+                candidate_ref=candidate_ref,
+                method=VerificationMethod(method),
+            ),
+            x_hospital_id=str(hid),  # type: ignore[arg-type]
+        )
+        if resp.status_code == 200 and resp.parsed and not isinstance(resp.parsed, ErrorResponse):
+            return BackendOperationResult(
+                accepted=True,
+                status_label=resp.parsed.status.value,
+                message="Verification challenge started",
+                is_mock=False,
+                details={
+                    "verification_id": str(resp.parsed.verification_id),
+                    "attempts_remaining": resp.parsed.attempts_remaining,
+                },
+            )
+        return self._error_result(resp.status_code, resp.parsed)
+
+    async def verify_patient(
+        self, *, verification_id: str, otp_code: str
+    ) -> BackendOperationResult:
+        hid = self._require_hospital_id()
+        cid = self._require_call_id()
+        client = self._build_client()
+        resp = await verify_patient_challenge.asyncio_detailed(
+            client=client,
+            body=VerifyChallengeRequest(
+                call_id=cid,
+                verification_id=UUID(verification_id),
+                otp_code=otp_code,
+            ),
+            x_hospital_id=str(hid),  # type: ignore[arg-type]
+        )
+        if resp.status_code == 200 and resp.parsed and not isinstance(resp.parsed, ErrorResponse):
+            if resp.parsed.verified:
+                self.patient_id = resp.parsed.patient_id
+                self.journey_id = resp.parsed.journey_id
+                self.verification_token = resp.parsed.verification_token
+            return BackendOperationResult(
+                accepted=resp.parsed.verified,
+                status_label=resp.parsed.journey_state.value,
+                message="Patient verified" if resp.parsed.verified else "Verification failed",
+                is_mock=False,
+                details={
+                    "patient_id": str(resp.parsed.patient_id),
+                    "journey_id": str(resp.parsed.journey_id),
+                    "resumed_existing_journey": resp.parsed.resumed_existing_journey,
+                },
+            )
+        return self._error_result(resp.status_code, resp.parsed)
+
+    async def register_patient(
+        self,
+        *,
+        full_name: str,
+        date_of_birth: str,
+        gender: str,
+        phone_number: str,
+        preferred_language: str = "en",
+        consent_recorded: bool = True,
+        idempotency_key: str | None = None,
+    ) -> BackendOperationResult:
+        hid = self._require_hospital_id()
+        cid = self._require_call_id()
+        client = self._build_client()
+        resp = await register_patient.asyncio_detailed(
+            client=client,
+            body=RegisterPatientRequest(
+                call_id=cid,
+                full_name=full_name,
+                date_of_birth=date.fromisoformat(date_of_birth),
+                gender=RegisterPatientRequestGender(gender),
+                phone_number=phone_number,
+                preferred_language=preferred_language,
+                consent_recorded=consent_recorded,
+            ),
+            x_hospital_id=str(hid),  # type: ignore[arg-type]
+            x_branch_id=str(self.branch_id) if self.branch_id else UNSET,  # type: ignore[arg-type]
+            idempotency_key=idempotency_key or str(uuid.uuid4()),
+        )
+        if resp.status_code == 201 and resp.parsed and not isinstance(resp.parsed, ErrorResponse):
+            self.patient_id = resp.parsed.patient.patient_id
+            self.journey_id = resp.parsed.journey_id
+            self.verification_token = resp.parsed.verification_token
+            return BackendOperationResult(
+                accepted=True,
+                status_label=resp.parsed.journey_state.value,
+                message="Patient registered",
+                is_mock=False,
+                details={
+                    "patient_id": str(self.patient_id),
+                    "mrn": resp.parsed.patient.mrn,
+                    "journey_id": str(self.journey_id),
+                },
+            )
+        return self._error_result(resp.status_code, resp.parsed)
+
+    async def get_patient_journey(self) -> BackendOperationResult:
+        hid = self._require_hospital_id()
+        jid = self._require_journey_id()
+        client = self._build_client()
+        resp = await get_journey.asyncio_detailed(
+            journey_id=jid,
+            client=client,
+            x_hospital_id=str(hid),  # type: ignore[arg-type]
+            x_verification_token=self.verification_token or UNSET,
+        )
+        if resp.status_code == 200 and resp.parsed and not isinstance(resp.parsed, ErrorResponse):
+            return BackendOperationResult(
+                accepted=True,
+                status_label=resp.parsed.current_state.value,
+                message="Journey retrieved",
+                is_mock=False,
+                details={
+                    "current_state": resp.parsed.current_state.value,
+                    "allowed_next_states": [s.value for s in resp.parsed.allowed_next_states],
+                },
+            )
+        return self._error_result(resp.status_code, resp.parsed)
+
+    async def transition_journey(
+        self, *, target_state: str, reason: str = ""
+    ) -> BackendOperationResult:
+        hid = self._require_hospital_id()
+        cid = self._require_call_id()
+        jid = self._require_journey_id()
+        client = self._build_client()
+        resp = await transition_journey_state.asyncio_detailed(
+            journey_id=jid,
+            client=client,
+            body=JourneyTransitionRequest(
+                call_id=cid,
+                target_state=GenJourneyState(target_state),
+                reason=reason or UNSET,
+            ),
+            x_hospital_id=str(hid),  # type: ignore[arg-type]
+            x_verification_token=self.verification_token or UNSET,
+        )
+        if resp.status_code == 200 and resp.parsed and not isinstance(resp.parsed, ErrorResponse):
+            return BackendOperationResult(
+                accepted=True,
+                status_label=resp.parsed.current_state.value,
+                message="Journey transitioned",
+                is_mock=False,
+                details={"current_state": resp.parsed.current_state.value},
+            )
+        return self._error_result(resp.status_code, resp.parsed)
+
+    async def discover_departments(self, *, query: str | None = None) -> BackendOperationResult:
+        hid = self._require_hospital_id()
+        client = self._build_client()
+        resp = await list_departments.asyncio_detailed(
+            client=client,
+            x_hospital_id=str(hid),  # type: ignore[arg-type]
+            x_branch_id=str(self.branch_id) if self.branch_id else UNSET,  # type: ignore[arg-type]
+            query=query if query else UNSET,
+        )
+        if resp.status_code == 200 and resp.parsed and not isinstance(resp.parsed, ErrorResponse):
+            return BackendOperationResult(
+                accepted=True,
+                status_label="departments_listed",
+                message=f"Found {len(resp.parsed.departments)} department(s)",
+                is_mock=False,
+                details={
+                    "departments": [
+                        {"id": str(d.department_id), "name": d.name}
+                        for d in resp.parsed.departments
+                    ]
+                },
+            )
+        return self._error_result(resp.status_code, resp.parsed)
+
+    async def discover_doctors(
+        self, *, department_id: str | None = None, language: str | None = None
+    ) -> BackendOperationResult:
+        hid = self._require_hospital_id()
+        client = self._build_client()
+        resp = await list_doctors.asyncio_detailed(
+            client=client,
+            x_hospital_id=str(hid),  # type: ignore[arg-type]
+            x_branch_id=str(self.branch_id) if self.branch_id else UNSET,  # type: ignore[arg-type]
+            department_id=UUID(department_id) if department_id else UNSET,
+            language=language if language else UNSET,
+        )
+        if resp.status_code == 200 and resp.parsed and not isinstance(resp.parsed, ErrorResponse):
+            return BackendOperationResult(
+                accepted=True,
+                status_label="doctors_listed",
+                message=f"Found {len(resp.parsed.doctors)} doctor(s)",
+                is_mock=False,
+                details={
+                    "doctors": [
+                        {"id": str(d.doctor_id), "name": d.full_name}
+                        for d in resp.parsed.doctors
+                    ]
+                },
+            )
+        return self._error_result(resp.status_code, resp.parsed)
+
+    async def list_verified_appointments(self) -> BackendOperationResult:
+        hid = self._require_hospital_id()
+        v_tok = self._require_verification_token()
+        if self.patient_id is None:
+            raise RuntimeError("Patient ID is required.")
+        client = self._build_client()
+        resp = await list_patient_appointments.asyncio_detailed(
+            client=client,
+            patient_id=self.patient_id,
+            x_hospital_id=str(hid),  # type: ignore[arg-type]
+            x_branch_id=str(self.branch_id) if self.branch_id else UNSET,  # type: ignore[arg-type]
+            x_verification_token=v_tok,
+        )
+        if resp.status_code == 200 and resp.parsed and not isinstance(resp.parsed, ErrorResponse):
+            return BackendOperationResult(
+                accepted=True,
+                status_label="appointments_listed",
+                message=f"Found {len(resp.parsed.appointments)} appointment(s)",
+                is_mock=False,
+                details={
+                    "appointments": [
+                        {
+                            "appointment_id": str(a.appointment_id),
+                            "status": a.status.value,
+                            "preparation_required": a.preparation_required,
+                            "preparation_instructions": a.preparation_instructions
+                            if a.preparation_instructions is not UNSET
+                            else None,
+                        }
+                        for a in resp.parsed.appointments
+                    ]
+                },
             )
         return self._error_result(resp.status_code, resp.parsed)
 
@@ -191,12 +511,12 @@ class OpenAPIBackendAdapter(BackendClient):
         resp = await api_evaluate_safety.asyncio_detailed(
             client=client,
             body=body,
-            x_hospital_id=hid,
+            x_hospital_id=str(hid),  # type: ignore[arg-type]
         )
         if resp.status_code == 200 and resp.parsed and not isinstance(resp.parsed, ErrorResponse):
             return SafetyEvaluationResult(
                 decision="ESCALATE" if resp.parsed.requires_escalation else "ALLOW",
-                reason=",".join(resp.parsed.triggered_rules),
+                reason=",".join(r.rule_id for r in resp.parsed.triggered_rules),
                 urgency_classification=resp.parsed.risk_level.value,
                 approved_escalation_message=resp.parsed.safe_response_guidance,
                 is_mock=False,
@@ -216,8 +536,8 @@ class OpenAPIBackendAdapter(BackendClient):
         target_date = date.fromisoformat(query.preferred_date) if query.preferred_date else date.today()
         resp = await get_appointment_availability.asyncio_detailed(
             client=client,
-            x_hospital_id=hid,
-            x_branch_id=bid,
+            x_hospital_id=str(hid),  # type: ignore[arg-type]
+            x_branch_id=str(bid),  # type: ignore[arg-type]
             date_from=target_date,
             date_to=target_date,
         )
@@ -227,7 +547,10 @@ class OpenAPIBackendAdapter(BackendClient):
                 status_label="available",
                 message=f"Found {len(resp.parsed.slots)} slot(s)",
                 is_mock=False,
-                details={"slot_count": len(resp.parsed.slots)},
+                details={
+                    "slot_count": len(resp.parsed.slots),
+                    "slots": [str(s.slot_id) for s in resp.parsed.slots],
+                },
             )
         return self._error_result(resp.status_code, resp.parsed)
 
@@ -237,7 +560,7 @@ class OpenAPIBackendAdapter(BackendClient):
         resp = await query_approved_knowledge.asyncio_detailed(
             client=client,
             body=KnowledgeQueryRequest(query=query),
-            x_hospital_id=hid,
+            x_hospital_id=str(hid),  # type: ignore[arg-type]
         )
         if resp.status_code == 200 and resp.parsed and not isinstance(resp.parsed, ErrorResponse):
             return BackendOperationResult(
@@ -249,6 +572,37 @@ class OpenAPIBackendAdapter(BackendClient):
                     else (resp.parsed.fallback_message or "No verified knowledge found.")
                 ),
                 is_mock=False,
+            )
+        return self._error_result(resp.status_code, resp.parsed)
+
+    async def send_appointment_notification(
+        self,
+        *,
+        patient_id: str,
+        channel: str = "SMS",
+        template_code: str = "APPOINTMENT_CONFIRMED",
+        idempotency_key: str | None = None,
+    ) -> BackendOperationResult:
+        hid = self._require_hospital_id()
+        client = self._build_client()
+        resp = await send_notification.asyncio_detailed(
+            client=client,
+            body=NotificationRequest(
+                call_id=self.call_id if self.call_id else UNSET,
+                patient_id=UUID(patient_id),
+                channel=NotificationRequestChannel(channel),
+                template_code=NotificationRequestTemplateCode(template_code),
+            ),
+            x_hospital_id=str(hid),  # type: ignore[arg-type]
+            idempotency_key=idempotency_key or str(uuid.uuid4()),
+        )
+        if resp.status_code in (200, 201, 202) and resp.parsed and not isinstance(resp.parsed, ErrorResponse):
+            return BackendOperationResult(
+                accepted=True,
+                status_label=resp.parsed.status.value,
+                message="Notification queued",
+                is_mock=False,
+                details={"notification_id": str(resp.parsed.notification_id)},
             )
         return self._error_result(resp.status_code, resp.parsed)
 
@@ -280,17 +634,18 @@ class OpenAPIBackendAdapter(BackendClient):
             resp = await book_appointment.asyncio_detailed(
                 client=client,
                 body=body,
-                x_hospital_id=hid,
-                x_branch_id=bid,
+                x_hospital_id=str(hid),  # type: ignore[arg-type]
+                x_branch_id=str(bid),  # type: ignore[arg-type]
                 x_verification_token=v_tok,
                 idempotency_key=idem_str,
             )
-            if resp.status_code == 201:
+            if resp.status_code == 201 and resp.parsed and not isinstance(resp.parsed, ErrorResponse):
                 return BackendOperationResult(
                     accepted=True,
                     status_label="appointment_confirmed",
                     message="Appointment booked",
                     is_mock=False,
+                    details={"appointment_id": str(resp.parsed.appointment_id)},
                 )
             return self._error_result(resp.status_code, resp.parsed)
 
@@ -307,7 +662,7 @@ class OpenAPIBackendAdapter(BackendClient):
                 appointment_id=appt_id,
                 client=client,
                 body=body_r,
-                x_hospital_id=hid,
+                x_hospital_id=str(hid),  # type: ignore[arg-type]
                 x_verification_token=v_tok,
                 idempotency_key=idem_str,
             )
@@ -333,7 +688,7 @@ class OpenAPIBackendAdapter(BackendClient):
                 appointment_id=appt_id,
                 client=client,
                 body=body_c,
-                x_hospital_id=hid,
+                x_hospital_id=str(hid),  # type: ignore[arg-type]
                 x_verification_token=v_tok,
                 idempotency_key=idem_str,
             )
@@ -363,19 +718,19 @@ class OpenAPIBackendAdapter(BackendClient):
         if isinstance(session_id_or_summary, HandoffSummary):
             summary_text = f"{session_id_or_summary.reason}: {session_id_or_summary.patient_request}"[:500]
             verified = session_id_or_summary.verified_patient_ref is not None
-            severity_raw = session_id_or_summary.urgency_classification or "MEDIUM"
-            if severity_raw not in {"LOW", "MEDIUM", "HIGH", "CRITICAL"}:
+            severity_raw = session_id_or_summary.urgency_classification or "MODERATE"
+            if severity_raw not in {"NONE", "LOW", "MODERATE", "HIGH", "CRITICAL"}:
                 severity_raw = "HIGH"
         else:
             summary_text = reason or "Caller requested human assistance"
             verified = False
-            severity_raw = "MEDIUM"
+            severity_raw = "MODERATE"
 
         body = CreateEscalationRequest(
             call_id=self.call_id or UUID(int=0),
             journey_id=self.journey_id or UUID(int=0),
             is_patient_verified=verified,
-            reason_code=CreateEscalationRequestReasonCode.CALLER_REQUESTED_HUMAN,
+            reason_code=CreateEscalationRequestReasonCode.EXPLICIT_HUMAN_REQUEST,
             severity=SafetyRiskLevel(severity_raw),
             summary=summary_text,
             recommended_next_action="Human receptionist/triage staff to review and assist caller.",
@@ -383,7 +738,7 @@ class OpenAPIBackendAdapter(BackendClient):
         resp = await create_escalation.asyncio_detailed(
             client=client,
             body=body,
-            x_hospital_id=hid,
+            x_hospital_id=str(hid),  # type: ignore[arg-type]
             idempotency_key=str(uuid.uuid4()),
         )
         if resp.status_code == 201 and resp.parsed and not isinstance(resp.parsed, ErrorResponse):
@@ -412,28 +767,3 @@ class OpenAPIBackendAdapter(BackendClient):
             message=f"Backend request failed with HTTP {status_code}",
             is_mock=False,
         )
-
-
-# Re-export referenced generated API modules so static analysis sees full domain coverage
-_SUPPORTED_GENERATED_MODULES = (
-    list_departments,
-    list_doctors,
-    get_journey,
-    transition_journey_state,
-    lookup_patient_candidate,
-    start_patient_verification,
-    verify_patient_challenge,
-    register_patient,
-    send_notification,
-    GenJourneyState,
-    PatientLookupRequest,
-    StartVerificationRequest,
-    VerificationMethod,
-    VerifyChallengeRequest,
-    RegisterPatientRequest,
-    RegisterPatientRequestGender,
-    JourneyTransitionRequest,
-    NotificationRequest,
-    NotificationRequestChannel,
-    NotificationRequestTemplateCode,
-)

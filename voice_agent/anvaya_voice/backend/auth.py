@@ -37,6 +37,7 @@ def mint_service_jwt(
     issuer: str = "anvaya-voice-agent",
     audience: str = "anvaya-backend-api",
     subject: str = "anvaya-voice-worker",
+    role: str = "voice_agent",
     hospital_id: str | None = None,
     branch_id: str | None = None,
     call_id: str | None = None,
@@ -48,14 +49,15 @@ def mint_service_jwt(
         raise ValueError("Service JWT signing secret must not be empty.")
     if not (300 <= ttl_seconds <= 900):
         raise ValueError("Service JWT TTL must be between 300 and 900 seconds.")
-    if any(s.startswith("supervisor:") for s in scopes):
-        raise ValueError("Voice agent service JWT must never carry supervisor:* scopes.")
+    if role != "voice_agent" or any(s.startswith("supervisor:") for s in scopes):
+        raise ValueError("Voice agent service JWT must use role='voice_agent' and never carry supervisor:* scopes.")
 
     now = int(time.time())
     payload: dict[str, object] = {
         "iss": issuer,
         "aud": audience,
         "sub": subject,
+        "role": role,
         "scopes": list(scopes),
         "iat": now,
         "exp": now + ttl_seconds,
