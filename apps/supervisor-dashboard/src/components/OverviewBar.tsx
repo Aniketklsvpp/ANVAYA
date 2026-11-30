@@ -12,7 +12,10 @@ export function OverviewBar({ metrics, isDemoData }: OverviewBarProps) {
     { label: "Completed Journeys", value: String(metrics.completedJourneys) },
     { label: "Appointments Booked", value: String(metrics.appointmentsBooked) },
     { label: "Pending Escalations", value: String(metrics.pendingEscalations) },
-    { label: "Failed Operations", value: String(metrics.failedOperations) },
+    {
+      label: "Failed Operations",
+      value: metrics.failedOperations !== null ? String(metrics.failedOperations) : "N/A",
+    },
     {
       label: "Avg Response Latency",
       value:

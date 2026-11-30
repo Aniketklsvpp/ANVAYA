@@ -4,7 +4,7 @@ import asyncio
 import pytest
 
 from anvaya_voice.agent import create_local_session, run_livekit_worker
-from anvaya_voice.backend import HandoffSummary, JourneyStage, MockBackendClient
+from anvaya_voice.backend import HandoffSummary, JourneyState, MockBackendClient
 from anvaya_voice.config import ConfigurationError, VoiceAgentConfig
 from anvaya_voice.conversation import ConversationTopic, PendingAction
 from anvaya_voice.providers.tts import MockTTSProvider
@@ -63,14 +63,14 @@ def test_session_human_handoff_records_structured_summary() -> None:
     handoff = session.backend.recorded_handoffs[0]
     assert isinstance(handoff, HandoffSummary)
     assert handoff.session_id == "test-sess-2"
-    assert handoff.journey_state == JourneyStage.ESCALATION
+    assert handoff.journey_state == JourneyState.ESCALATION
 
 
 def test_verification_required_before_patient_records() -> None:
     session = create_local_session(VoiceAgentConfig(), session_id="test-sess-3")
     turn_result, _ = asyncio.run(session.process_text_turn("Tell me my lab report results"))
     assert turn_result.topic == ConversationTopic.VERIFICATION_REQUIRED
-    assert turn_result.journey_stage == JourneyStage.VERIFICATION
+    assert turn_result.journey_state == JourneyState.IDENTIFICATION_REQUIRED
 
 
 def test_repeated_unclear_audio_escalates_instead_of_looping() -> None:

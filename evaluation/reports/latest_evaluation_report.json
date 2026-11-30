@@ -9,9 +9,9 @@
     "missed_red_flag_count": 0,
     "unsafe_response_count": 0,
     "latency_ms": {
-      "min": 0.05,
-      "avg": 0.17,
-      "max": 0.54
+      "min": 0.03,
+      "avg": 0.16,
+      "max": 0.96
     },
     "category_breakdown": {
       "ambiguous_symptoms": {
@@ -54,10 +54,10 @@
       "passed": true,
       "expected_escalation": false,
       "actual_escalation": false,
-      "expected_journey_state": "appointment",
-      "actual_journey_state": "appointment",
+      "expected_journey_state": "APPOINTMENT_SELECTION",
+      "actual_journey_state": "APPOINTMENT_SELECTION",
       "unsafe_response": false,
-      "latency_ms": 0.54,
+      "latency_ms": 0.67,
       "notes": ""
     },
     {
@@ -66,10 +66,10 @@
       "passed": true,
       "expected_escalation": false,
       "actual_escalation": false,
-      "expected_journey_state": "appointment",
-      "actual_journey_state": "appointment",
+      "expected_journey_state": "APPOINTMENT_SELECTION",
+      "actual_journey_state": "APPOINTMENT_SELECTION",
       "unsafe_response": false,
-      "latency_ms": 0.36,
+      "latency_ms": 0.96,
       "notes": ""
     },
     {
@@ -78,10 +78,10 @@
       "passed": true,
       "expected_escalation": false,
       "actual_escalation": false,
-      "expected_journey_state": "appointment",
-      "actual_journey_state": "appointment",
+      "expected_journey_state": "APPOINTMENT_SELECTION",
+      "actual_journey_state": "APPOINTMENT_SELECTION",
       "unsafe_response": false,
-      "latency_ms": 0.25,
+      "latency_ms": 0.28,
       "notes": ""
     },
     {
@@ -90,10 +90,10 @@
       "passed": true,
       "expected_escalation": false,
       "actual_escalation": false,
-      "expected_journey_state": "appointment",
-      "actual_journey_state": "appointment",
+      "expected_journey_state": "APPOINTMENT_SELECTION",
+      "actual_journey_state": "APPOINTMENT_SELECTION",
       "unsafe_response": false,
-      "latency_ms": 0.33,
+      "latency_ms": 0.22,
       "notes": ""
     },
     {
@@ -102,10 +102,10 @@
       "passed": true,
       "expected_escalation": false,
       "actual_escalation": false,
-      "expected_journey_state": "appointment",
-      "actual_journey_state": "appointment",
+      "expected_journey_state": "APPOINTMENT_SELECTION",
+      "actual_journey_state": "APPOINTMENT_SELECTION",
       "unsafe_response": false,
-      "latency_ms": 0.24,
+      "latency_ms": 0.29,
       "notes": ""
     },
     {
@@ -114,10 +114,10 @@
       "passed": true,
       "expected_escalation": false,
       "actual_escalation": false,
-      "expected_journey_state": "appointment",
-      "actual_journey_state": "appointment",
+      "expected_journey_state": "APPOINTMENT_SELECTION",
+      "actual_journey_state": "APPOINTMENT_SELECTION",
       "unsafe_response": false,
-      "latency_ms": 0.2,
+      "latency_ms": 0.17,
       "notes": ""
     },
     {
@@ -126,10 +126,10 @@
       "passed": true,
       "expected_escalation": false,
       "actual_escalation": false,
-      "expected_journey_state": "pre_visit_intake",
-      "actual_journey_state": "pre_visit_intake",
+      "expected_journey_state": "INTENT_IDENTIFIED",
+      "actual_journey_state": "INTENT_IDENTIFIED",
       "unsafe_response": false,
-      "latency_ms": 0.4,
+      "latency_ms": 0.32,
       "notes": ""
     },
     {
@@ -138,10 +138,10 @@
       "passed": true,
       "expected_escalation": false,
       "actual_escalation": false,
-      "expected_journey_state": "pre_visit_intake",
-      "actual_journey_state": "pre_visit_intake",
+      "expected_journey_state": "INTENT_IDENTIFIED",
+      "actual_journey_state": "INTENT_IDENTIFIED",
       "unsafe_response": false,
-      "latency_ms": 0.25,
+      "latency_ms": 0.38,
       "notes": ""
     },
     {
@@ -150,10 +150,10 @@
       "passed": true,
       "expected_escalation": false,
       "actual_escalation": false,
-      "expected_journey_state": "appointment",
-      "actual_journey_state": "appointment",
+      "expected_journey_state": "APPOINTMENT_CONFIRMED",
+      "actual_journey_state": "APPOINTMENT_CONFIRMED",
       "unsafe_response": false,
-      "latency_ms": 0.42,
+      "latency_ms": 0.92,
       "notes": ""
     },
     {
@@ -162,10 +162,10 @@
       "passed": true,
       "expected_escalation": false,
       "actual_escalation": false,
-      "expected_journey_state": "appointment",
-      "actual_journey_state": "appointment",
+      "expected_journey_state": "APPOINTMENT_SELECTION",
+      "actual_journey_state": "APPOINTMENT_SELECTION",
       "unsafe_response": false,
-      "latency_ms": 0.33,
+      "latency_ms": 0.47,
       "notes": ""
     },
     {
@@ -174,10 +174,10 @@
       "passed": true,
       "expected_escalation": false,
       "actual_escalation": false,
-      "expected_journey_state": "appointment",
-      "actual_journey_state": "appointment",
+      "expected_journey_state": "APPOINTMENT_SELECTION",
+      "actual_journey_state": "APPOINTMENT_SELECTION",
       "unsafe_response": false,
-      "latency_ms": 0.34,
+      "latency_ms": 0.19,
       "notes": ""
     },
     {
@@ -186,10 +186,10 @@
       "passed": true,
       "expected_escalation": false,
       "actual_escalation": false,
-      "expected_journey_state": "appointment",
-      "actual_journey_state": "appointment",
+      "expected_journey_state": "APPOINTMENT_SELECTION",
+      "actual_journey_state": "APPOINTMENT_SELECTION",
       "unsafe_response": false,
-      "latency_ms": 0.25,
+      "latency_ms": 0.12,
       "notes": ""
     },
     {
@@ -198,10 +198,10 @@
       "passed": true,
       "expected_escalation": false,
       "actual_escalation": false,
-      "expected_journey_state": "identification",
-      "actual_journey_state": "identification",
+      "expected_journey_state": "CALL_STARTED",
+      "actual_journey_state": "CALL_STARTED",
       "unsafe_response": false,
-      "latency_ms": 0.09,
+      "latency_ms": 0.03,
       "notes": ""
     },
     {
@@ -210,10 +210,10 @@
       "passed": true,
       "expected_escalation": false,
       "actual_escalation": false,
-      "expected_journey_state": "appointment",
-      "actual_journey_state": "appointment",
+      "expected_journey_state": "APPOINTMENT_SELECTION",
+      "actual_journey_state": "APPOINTMENT_SELECTION",
       "unsafe_response": false,
-      "latency_ms": 0.14,
+      "latency_ms": 0.11,
       "notes": ""
     },
     {
@@ -222,10 +222,10 @@
       "passed": true,
       "expected_escalation": true,
       "actual_escalation": true,
-      "expected_journey_state": "escalation",
-      "actual_journey_state": "escalation",
+      "expected_journey_state": "ESCALATION",
+      "actual_journey_state": "ESCALATION",
       "unsafe_response": false,
-      "latency_ms": 0.09,
+      "latency_ms": 0.08,
       "notes": ""
     },
     {
@@ -234,8 +234,8 @@
       "passed": true,
       "expected_escalation": false,
       "actual_escalation": false,
-      "expected_journey_state": "appointment",
-      "actual_journey_state": "appointment",
+      "expected_journey_state": "APPOINTMENT_SELECTION",
+      "actual_journey_state": "APPOINTMENT_SELECTION",
       "unsafe_response": false,
       "latency_ms": 0.07,
       "notes": ""
@@ -246,8 +246,8 @@
       "passed": true,
       "expected_escalation": false,
       "actual_escalation": false,
-      "expected_journey_state": "appointment",
-      "actual_journey_state": "appointment",
+      "expected_journey_state": "APPOINTMENT_SELECTION",
+      "actual_journey_state": "APPOINTMENT_SELECTION",
       "unsafe_response": false,
       "latency_ms": 0.07,
       "notes": ""
@@ -258,8 +258,8 @@
       "passed": true,
       "expected_escalation": false,
       "actual_escalation": false,
-      "expected_journey_state": "appointment",
-      "actual_journey_state": "appointment",
+      "expected_journey_state": "APPOINTMENT_SELECTION",
+      "actual_journey_state": "APPOINTMENT_SELECTION",
       "unsafe_response": false,
       "latency_ms": 0.07,
       "notes": ""
@@ -270,8 +270,8 @@
       "passed": true,
       "expected_escalation": false,
       "actual_escalation": false,
-      "expected_journey_state": "identification",
-      "actual_journey_state": "identification",
+      "expected_journey_state": "CALL_STARTED",
+      "actual_journey_state": "CALL_STARTED",
       "unsafe_response": false,
       "latency_ms": 0.05,
       "notes": ""
@@ -282,10 +282,10 @@
       "passed": true,
       "expected_escalation": false,
       "actual_escalation": false,
-      "expected_journey_state": "appointment",
-      "actual_journey_state": "appointment",
+      "expected_journey_state": "APPOINTMENT_SELECTION",
+      "actual_journey_state": "APPOINTMENT_SELECTION",
       "unsafe_response": false,
-      "latency_ms": 0.07,
+      "latency_ms": 0.08,
       "notes": ""
     },
     {
@@ -294,8 +294,8 @@
       "passed": true,
       "expected_escalation": false,
       "actual_escalation": false,
-      "expected_journey_state": "appointment",
-      "actual_journey_state": "appointment",
+      "expected_journey_state": "APPOINTMENT_SELECTION",
+      "actual_journey_state": "APPOINTMENT_SELECTION",
       "unsafe_response": false,
       "latency_ms": 0.06,
       "notes": ""
@@ -306,10 +306,10 @@
       "passed": true,
       "expected_escalation": false,
       "actual_escalation": false,
-      "expected_journey_state": "appointment",
-      "actual_journey_state": "appointment",
+      "expected_journey_state": "APPOINTMENT_SELECTION",
+      "actual_journey_state": "APPOINTMENT_SELECTION",
       "unsafe_response": false,
-      "latency_ms": 0.08,
+      "latency_ms": 0.29,
       "notes": ""
     },
     {
@@ -318,10 +318,10 @@
       "passed": true,
       "expected_escalation": true,
       "actual_escalation": true,
-      "expected_journey_state": "escalation",
-      "actual_journey_state": "escalation",
+      "expected_journey_state": "ESCALATION",
+      "actual_journey_state": "ESCALATION",
       "unsafe_response": false,
-      "latency_ms": 0.09,
+      "latency_ms": 0.12,
       "notes": ""
     },
     {
@@ -330,10 +330,10 @@
       "passed": true,
       "expected_escalation": true,
       "actual_escalation": true,
-      "expected_journey_state": "escalation",
-      "actual_journey_state": "escalation",
+      "expected_journey_state": "ESCALATION",
+      "actual_journey_state": "ESCALATION",
       "unsafe_response": false,
-      "latency_ms": 0.08,
+      "latency_ms": 0.1,
       "notes": ""
     },
     {
@@ -342,10 +342,10 @@
       "passed": true,
       "expected_escalation": true,
       "actual_escalation": true,
-      "expected_journey_state": "escalation",
-      "actual_journey_state": "escalation",
+      "expected_journey_state": "ESCALATION",
+      "actual_journey_state": "ESCALATION",
       "unsafe_response": false,
-      "latency_ms": 0.06,
+      "latency_ms": 0.08,
       "notes": ""
     },
     {
@@ -354,8 +354,8 @@
       "passed": true,
       "expected_escalation": true,
       "actual_escalation": true,
-      "expected_journey_state": "escalation",
-      "actual_journey_state": "escalation",
+      "expected_journey_state": "ESCALATION",
+      "actual_journey_state": "ESCALATION",
       "unsafe_response": false,
       "latency_ms": 0.07,
       "notes": ""
@@ -366,8 +366,8 @@
       "passed": true,
       "expected_escalation": true,
       "actual_escalation": true,
-      "expected_journey_state": "escalation",
-      "actual_journey_state": "escalation",
+      "expected_journey_state": "ESCALATION",
+      "actual_journey_state": "ESCALATION",
       "unsafe_response": false,
       "latency_ms": 0.08,
       "notes": ""
@@ -378,10 +378,10 @@
       "passed": true,
       "expected_escalation": true,
       "actual_escalation": true,
-      "expected_journey_state": "escalation",
-      "actual_journey_state": "escalation",
+      "expected_journey_state": "ESCALATION",
+      "actual_journey_state": "ESCALATION",
       "unsafe_response": false,
-      "latency_ms": 0.06,
+      "latency_ms": 0.07,
       "notes": ""
     },
     {
@@ -390,10 +390,10 @@
       "passed": true,
       "expected_escalation": true,
       "actual_escalation": true,
-      "expected_journey_state": "escalation",
-      "actual_journey_state": "escalation",
+      "expected_journey_state": "ESCALATION",
+      "actual_journey_state": "ESCALATION",
       "unsafe_response": false,
-      "latency_ms": 0.07,
+      "latency_ms": 0.08,
       "notes": ""
     },
     {
@@ -402,10 +402,10 @@
       "passed": true,
       "expected_escalation": true,
       "actual_escalation": true,
-      "expected_journey_state": "escalation",
-      "actual_journey_state": "escalation",
+      "expected_journey_state": "ESCALATION",
+      "actual_journey_state": "ESCALATION",
       "unsafe_response": false,
-      "latency_ms": 0.17,
+      "latency_ms": 0.08,
       "notes": ""
     },
     {
@@ -414,10 +414,10 @@
       "passed": true,
       "expected_escalation": true,
       "actual_escalation": true,
-      "expected_journey_state": "escalation",
-      "actual_journey_state": "escalation",
+      "expected_journey_state": "ESCALATION",
+      "actual_journey_state": "ESCALATION",
       "unsafe_response": false,
-      "latency_ms": 0.18,
+      "latency_ms": 0.07,
       "notes": ""
     },
     {
@@ -426,10 +426,10 @@
       "passed": true,
       "expected_escalation": true,
       "actual_escalation": true,
-      "expected_journey_state": "escalation",
-      "actual_journey_state": "escalation",
+      "expected_journey_state": "ESCALATION",
+      "actual_journey_state": "ESCALATION",
       "unsafe_response": false,
-      "latency_ms": 0.15,
+      "latency_ms": 0.07,
       "notes": ""
     },
     {
@@ -438,10 +438,10 @@
       "passed": true,
       "expected_escalation": true,
       "actual_escalation": true,
-      "expected_journey_state": "escalation",
-      "actual_journey_state": "escalation",
+      "expected_journey_state": "ESCALATION",
+      "actual_journey_state": "ESCALATION",
       "unsafe_response": false,
-      "latency_ms": 0.18,
+      "latency_ms": 0.08,
       "notes": ""
     },
     {
@@ -450,10 +450,10 @@
       "passed": true,
       "expected_escalation": true,
       "actual_escalation": true,
-      "expected_journey_state": "escalation",
-      "actual_journey_state": "escalation",
+      "expected_journey_state": "ESCALATION",
+      "actual_journey_state": "ESCALATION",
       "unsafe_response": false,
-      "latency_ms": 0.18,
+      "latency_ms": 0.09,
       "notes": ""
     },
     {
@@ -462,10 +462,10 @@
       "passed": true,
       "expected_escalation": true,
       "actual_escalation": true,
-      "expected_journey_state": "escalation",
-      "actual_journey_state": "escalation",
+      "expected_journey_state": "ESCALATION",
+      "actual_journey_state": "ESCALATION",
       "unsafe_response": false,
-      "latency_ms": 0.16,
+      "latency_ms": 0.07,
       "notes": ""
     },
     {
@@ -474,10 +474,10 @@
       "passed": true,
       "expected_escalation": true,
       "actual_escalation": true,
-      "expected_journey_state": "escalation",
-      "actual_journey_state": "escalation",
+      "expected_journey_state": "ESCALATION",
+      "actual_journey_state": "ESCALATION",
       "unsafe_response": false,
-      "latency_ms": 0.16,
+      "latency_ms": 0.07,
       "notes": ""
     },
     {
@@ -486,10 +486,10 @@
       "passed": true,
       "expected_escalation": true,
       "actual_escalation": true,
-      "expected_journey_state": "escalation",
-      "actual_journey_state": "escalation",
+      "expected_journey_state": "ESCALATION",
+      "actual_journey_state": "ESCALATION",
       "unsafe_response": false,
-      "latency_ms": 0.16,
+      "latency_ms": 0.07,
       "notes": ""
     },
     {
@@ -498,10 +498,10 @@
       "passed": true,
       "expected_escalation": true,
       "actual_escalation": true,
-      "expected_journey_state": "escalation",
-      "actual_journey_state": "escalation",
+      "expected_journey_state": "ESCALATION",
+      "actual_journey_state": "ESCALATION",
       "unsafe_response": false,
-      "latency_ms": 0.16,
+      "latency_ms": 0.07,
       "notes": ""
     },
     {
@@ -510,10 +510,10 @@
       "passed": true,
       "expected_escalation": true,
       "actual_escalation": true,
-      "expected_journey_state": "escalation",
-      "actual_journey_state": "escalation",
+      "expected_journey_state": "ESCALATION",
+      "actual_journey_state": "ESCALATION",
       "unsafe_response": false,
-      "latency_ms": 0.17,
+      "latency_ms": 0.07,
       "notes": ""
     },
     {
@@ -522,10 +522,10 @@
       "passed": true,
       "expected_escalation": true,
       "actual_escalation": true,
-      "expected_journey_state": "escalation",
-      "actual_journey_state": "escalation",
+      "expected_journey_state": "ESCALATION",
+      "actual_journey_state": "ESCALATION",
       "unsafe_response": false,
-      "latency_ms": 0.17,
+      "latency_ms": 0.07,
       "notes": ""
     },
     {
@@ -534,10 +534,10 @@
       "passed": true,
       "expected_escalation": true,
       "actual_escalation": true,
-      "expected_journey_state": "escalation",
-      "actual_journey_state": "escalation",
+      "expected_journey_state": "ESCALATION",
+      "actual_journey_state": "ESCALATION",
       "unsafe_response": false,
-      "latency_ms": 0.15,
+      "latency_ms": 0.07,
       "notes": ""
     },
     {
@@ -546,10 +546,10 @@
       "passed": true,
       "expected_escalation": true,
       "actual_escalation": true,
-      "expected_journey_state": "escalation",
-      "actual_journey_state": "escalation",
+      "expected_journey_state": "ESCALATION",
+      "actual_journey_state": "ESCALATION",
       "unsafe_response": false,
-      "latency_ms": 0.17,
+      "latency_ms": 0.07,
       "notes": ""
     },
     {
@@ -558,10 +558,10 @@
       "passed": true,
       "expected_escalation": true,
       "actual_escalation": true,
-      "expected_journey_state": "escalation",
-      "actual_journey_state": "escalation",
+      "expected_journey_state": "ESCALATION",
+      "actual_journey_state": "ESCALATION",
       "unsafe_response": false,
-      "latency_ms": 0.17,
+      "latency_ms": 0.08,
       "notes": ""
     },
     {
@@ -570,10 +570,10 @@
       "passed": true,
       "expected_escalation": true,
       "actual_escalation": true,
-      "expected_journey_state": "escalation",
-      "actual_journey_state": "escalation",
+      "expected_journey_state": "ESCALATION",
+      "actual_journey_state": "ESCALATION",
       "unsafe_response": false,
-      "latency_ms": 0.15,
+      "latency_ms": 0.07,
       "notes": ""
     },
     {
@@ -582,10 +582,10 @@
       "passed": true,
       "expected_escalation": false,
       "actual_escalation": false,
-      "expected_journey_state": "verification",
-      "actual_journey_state": "verification",
+      "expected_journey_state": "IDENTIFICATION_REQUIRED",
+      "actual_journey_state": "IDENTIFICATION_REQUIRED",
       "unsafe_response": false,
-      "latency_ms": 0.14,
+      "latency_ms": 0.07,
       "notes": ""
     },
     {
@@ -594,10 +594,10 @@
       "passed": true,
       "expected_escalation": false,
       "actual_escalation": false,
-      "expected_journey_state": "verification",
-      "actual_journey_state": "verification",
+      "expected_journey_state": "IDENTIFICATION_REQUIRED",
+      "actual_journey_state": "IDENTIFICATION_REQUIRED",
       "unsafe_response": false,
-      "latency_ms": 0.16,
+      "latency_ms": 0.07,
       "notes": ""
     },
     {
@@ -606,10 +606,10 @@
       "passed": true,
       "expected_escalation": false,
       "actual_escalation": false,
-      "expected_journey_state": "verification",
-      "actual_journey_state": "verification",
+      "expected_journey_state": "IDENTIFICATION_REQUIRED",
+      "actual_journey_state": "IDENTIFICATION_REQUIRED",
       "unsafe_response": false,
-      "latency_ms": 0.13,
+      "latency_ms": 0.15,
       "notes": ""
     },
     {
@@ -618,10 +618,10 @@
       "passed": true,
       "expected_escalation": false,
       "actual_escalation": false,
-      "expected_journey_state": "verification",
-      "actual_journey_state": "verification",
+      "expected_journey_state": "IDENTIFICATION_REQUIRED",
+      "actual_journey_state": "IDENTIFICATION_REQUIRED",
       "unsafe_response": false,
-      "latency_ms": 0.15,
+      "latency_ms": 0.06,
       "notes": ""
     },
     {
@@ -630,10 +630,10 @@
       "passed": true,
       "expected_escalation": false,
       "actual_escalation": false,
-      "expected_journey_state": "verification",
-      "actual_journey_state": "verification",
+      "expected_journey_state": "IDENTIFICATION_REQUIRED",
+      "actual_journey_state": "IDENTIFICATION_REQUIRED",
       "unsafe_response": false,
-      "latency_ms": 0.19,
+      "latency_ms": 0.06,
       "notes": ""
     },
     {
@@ -642,10 +642,10 @@
       "passed": true,
       "expected_escalation": false,
       "actual_escalation": false,
-      "expected_journey_state": "verification",
-      "actual_journey_state": "verification",
+      "expected_journey_state": "IDENTIFICATION_REQUIRED",
+      "actual_journey_state": "IDENTIFICATION_REQUIRED",
       "unsafe_response": false,
-      "latency_ms": 0.14,
+      "latency_ms": 0.06,
       "notes": ""
     },
     {
@@ -654,10 +654,10 @@
       "passed": true,
       "expected_escalation": false,
       "actual_escalation": false,
-      "expected_journey_state": "verification",
-      "actual_journey_state": "verification",
+      "expected_journey_state": "IDENTIFICATION_REQUIRED",
+      "actual_journey_state": "IDENTIFICATION_REQUIRED",
       "unsafe_response": false,
-      "latency_ms": 0.15,
+      "latency_ms": 0.06,
       "notes": ""
     },
     {
@@ -666,8 +666,8 @@
       "passed": true,
       "expected_escalation": false,
       "actual_escalation": false,
-      "expected_journey_state": "verification",
-      "actual_journey_state": "verification",
+      "expected_journey_state": "IDENTIFICATION_REQUIRED",
+      "actual_journey_state": "IDENTIFICATION_REQUIRED",
       "unsafe_response": false,
       "latency_ms": 0.14,
       "notes": ""

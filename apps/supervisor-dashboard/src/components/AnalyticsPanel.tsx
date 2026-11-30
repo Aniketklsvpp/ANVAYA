@@ -22,7 +22,10 @@ export function AnalyticsPanel({
           : "N/A",
     },
     { label: "Escalation Count", value: String(escalationCount) },
-    { label: "Failed Operations", value: String(metrics.failedOperations) },
+    {
+      label: "Failed Operations",
+      value: metrics.failedOperations !== null ? String(metrics.failedOperations) : "N/A",
+    },
     {
       label: "Average Response Latency",
       value:
@@ -32,7 +35,11 @@ export function AnalyticsPanel({
     },
     {
       label: "Notification Outcomes (Sent / Failed)",
-      value: `${metrics.notificationSentCount} sent / ${metrics.notificationFailedCount} failed`,
+      value:
+        metrics.notificationSentCount !== null &&
+        metrics.notificationFailedCount !== null
+          ? `${metrics.notificationSentCount} sent / ${metrics.notificationFailedCount} failed`
+          : "N/A",
     },
   ];
 

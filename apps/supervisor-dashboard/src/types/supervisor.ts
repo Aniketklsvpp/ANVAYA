@@ -25,7 +25,14 @@ export type LanguageCode = "en" | "hi" | "hinglish";
 
 export type CallStatus = "active" | "escalated" | "completed" | "disconnected";
 
-export type ConnectionState = "demo_mock" | "connecting" | "connected" | "reconnecting" | "disconnected" | "error";
+export type ConnectionState =
+  | "demo_mock"
+  | "connecting"
+  | "connected"
+  | "reconnecting"
+  | "disconnected"
+  | "auth_failed"
+  | "error";
 
 export interface TranscriptEntry {
   id: string;
@@ -108,16 +115,46 @@ export interface AuditLogEntry {
   summary: string;
 }
 
+export interface OverviewExtras {
+  activeCallsCount?: number;
+  openEscalationsCount?: number;
+  criticalEscalationsCount?: number;
+  appointmentsBookedToday?: number;
+}
+
 export interface SupervisorSnapshot {
   isDemoData: boolean;
   calls: CallSessionRecord[];
   escalations: EscalationAlert[];
   auditLogs: AuditLogEntry[];
+  overview?: OverviewExtras;
+}
+
+export type ContractRealtimeEventType =
+  | "call.started"
+  | "call.ended"
+  | "journey.transitioned"
+  | "safety.flagged"
+  | "escalation.created"
+  | "escalation.resolved"
+  | "appointment.booked"
+  | "appointment.rescheduled"
+  | "appointment.cancelled"
+  | "queue.updated";
+
+export interface ContractRealtimeEvent {
+  event_id: string;
+  event_type: ContractRealtimeEventType;
+  hospital_id: string;
+  branch_id?: string | null;
+  occurred_at: string;
+  payload: Record<string, unknown>;
 }
 
 export type DashboardEvent =
   | { type: "call_updated"; call: CallSessionRecord }
   | { type: "escalation_created"; alert: EscalationAlert }
   | { type: "audit_appended"; entry: AuditLogEntry }
+  | { type: "contract_event"; event: ContractRealtimeEvent }
   | { type: "connection_state"; state: ConnectionState };
 

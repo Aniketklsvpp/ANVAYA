@@ -10,20 +10,9 @@ IMPORTANT:
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from enum import Enum
 from typing import Any, Literal, Protocol, runtime_checkable
 
-
-class JourneyStage(str, Enum):
-    IDENTIFICATION = "identification"
-    VERIFICATION = "verification"
-    REGISTRATION = "registration"
-    PRE_VISIT_INTAKE = "pre_visit_intake"
-    APPOINTMENT = "appointment"
-    PREPARATION = "preparation"
-    IN_HOSPITAL_COORDINATION = "in_hospital_coordination"
-    FOLLOW_UP = "follow_up"
-    ESCALATION = "escalation"
+from anvaya_voice.journey import JourneyState
 
 
 @dataclass(frozen=True)
@@ -68,7 +57,7 @@ class HandoffSummary:
     session_id: str
     reason: str
     patient_request: str
-    journey_state: JourneyStage
+    journey_state: JourneyState
     verified_patient_ref: str | None = None
     collected_info: dict[str, Any] = field(default_factory=dict)
     urgency_classification: str | None = None

@@ -58,3 +58,4 @@ No breaking changes are required to begin Milestone 2. Optional quality-of-life 
 
 - **Status:** **APPROVED WITH MINOR NON-BLOCKING NOTES** for Milestone 2 backend implementation.
 - All 8 official capabilities and all 3 required demonstrations are covered by `contracts/openapi.yaml`.
+

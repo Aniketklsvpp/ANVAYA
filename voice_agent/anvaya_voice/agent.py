@@ -5,7 +5,9 @@ from __future__ import annotations
 import logging
 import uuid
 
+from anvaya_voice.backend.interface import BackendClient
 from anvaya_voice.backend.mock_client import MockBackendClient
+from anvaya_voice.backend.openapi_adapter import OpenAPIBackendAdapter
 from anvaya_voice.config import ConfigurationError, VoiceAgentConfig
 from anvaya_voice.prompts.instructions import ANVAYA_SYSTEM_PROMPT
 from anvaya_voice.providers.factory import build_providers
@@ -14,15 +16,22 @@ from anvaya_voice.session import VoiceSession
 logger = logging.getLogger("anvaya_voice.agent")
 
 
+def build_backend_client(config: VoiceAgentConfig) -> BackendClient:
+    """Select MockBackendClient or OpenAPIBackendAdapter based on config."""
+    if config.backend.mode == "live":
+        return OpenAPIBackendAdapter(config.backend)
+    return MockBackendClient()
+
+
 def create_local_session(
     config: VoiceAgentConfig | None = None,
     *,
     session_id: str | None = None,
 ) -> VoiceSession:
-    """Create a VoiceSession wired with configured providers and MockBackendClient."""
+    """Create a VoiceSession wired with configured providers and BackendClient."""
     cfg = config or VoiceAgentConfig.from_env()
     providers = build_providers(cfg, allow_mock_llm=True)
-    backend = MockBackendClient()
+    backend = build_backend_client(cfg)
     return VoiceSession(
         session_id=session_id or f"local-{uuid.uuid4().hex[:8]}",
         stt=providers.stt,

@@ -47,3 +47,4 @@
   - `503 HIS_UNAVAILABLE` → Inform caller scheduling/records are temporarily unavailable and offer human desk transfer.
 - **Idempotency:** Use a stable per-action UUID (`PendingAction.idempotency_key`) across network retries; generate a fresh UUID if any request parameter changes (`409 IDEMPOTENCY_KEY_CONFLICT` otherwise).
 - **Safety-First Loop:** Call `POST /api/v1/safety/evaluate` on every relevant caller turn before continuing booking/FAQ flows. When `requires_escalation: true`, immediately stop routine workflow, speak `safe_response_guidance`, and call `POST /api/v1/escalations` with `safety_evaluation_id`, `severity` copied from `risk_level`, explicit `is_patient_verified`, and a bounded, OTP/secret-redacted `transcript_excerpt`.
+

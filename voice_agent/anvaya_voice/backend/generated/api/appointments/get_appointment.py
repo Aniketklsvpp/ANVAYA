@@ -1,0 +1,229 @@
+from http import HTTPStatus
+from typing import Any, cast
+from urllib.parse import quote
+
+import httpx2
+
+from ...client import AuthenticatedClient, Client
+from ...types import Response, UNSET
+from ... import errors
+
+from ...models.appointment_response import AppointmentResponse
+from ...models.error_response import ErrorResponse
+from ...types import UNSET, Unset
+from typing import cast
+from uuid import UUID
+
+
+
+def _get_kwargs(
+    appointment_id: UUID,
+    *,
+    x_hospital_id: UUID,
+    x_verification_token: str | Unset = UNSET,
+
+) -> dict[str, Any]:
+    headers: dict[str, Any] = {}
+    headers["X-Hospital-ID"] = x_hospital_id
+
+    if not isinstance(x_verification_token, Unset):
+        headers["X-Verification-Token"] = x_verification_token
+
+
+
+    
+
+    
+
+    _kwargs: dict[str, Any] = {
+        "method": "get",
+        "url": "/appointments/{appointment_id}".format(appointment_id=quote(str(appointment_id), safe=""),),
+    }
+
+
+    _kwargs["headers"] = headers
+    return _kwargs
+
+
+
+def _parse_response(*, client: AuthenticatedClient | Client, response: httpx2.Response) -> AppointmentResponse | ErrorResponse | None:
+    if response.status_code == 200:
+        response_200 = AppointmentResponse.from_dict(response.json())
+
+
+
+        return response_200
+
+    if response.status_code == 401:
+        response_401 = ErrorResponse.from_dict(response.json())
+
+
+
+        return response_401
+
+    if response.status_code == 403:
+        response_403 = ErrorResponse.from_dict(response.json())
+
+
+
+        return response_403
+
+    if response.status_code == 404:
+        response_404 = ErrorResponse.from_dict(response.json())
+
+
+
+        return response_404
+
+    if client.raise_on_unexpected_status:
+        raise errors.UnexpectedStatus(response.status_code, response.content)
+    else:
+        return None
+
+
+def _build_response(*, client: AuthenticatedClient | Client, response: httpx2.Response) -> Response[AppointmentResponse | ErrorResponse]:
+    return Response(
+        status_code=HTTPStatus(response.status_code),
+        content=response.content,
+        headers=response.headers,
+        parsed=_parse_response(client=client, response=response),
+    )
+
+
+def sync_detailed(
+    appointment_id: UUID,
+    *,
+    client: AuthenticatedClient | Client,
+    x_hospital_id: UUID,
+    x_verification_token: str | Unset = UNSET,
+
+) -> Response[AppointmentResponse | ErrorResponse]:
+    """ Get appointment details for a verified patient or supervisor
+
+    Args:
+        appointment_id (UUID):
+        x_hospital_id (UUID):  Example: 11111111-1111-1111-1111-111111111111.
+        x_verification_token (str | Unset):
+
+    Raises:
+        errors.UnexpectedStatus: If the server returns an undocumented status code and Client.raise_on_unexpected_status is True.
+        httpx2.TimeoutException: If the request takes longer than Client.timeout.
+
+    Returns:
+        Response[AppointmentResponse | ErrorResponse]
+     """
+
+
+    kwargs = _get_kwargs(
+        appointment_id=appointment_id,
+x_hospital_id=x_hospital_id,
+x_verification_token=x_verification_token,
+
+    )
+
+    response = client.get_httpx_client().request(
+        **kwargs,
+    )
+
+    return _build_response(client=client, response=response)
+
+def sync(
+    appointment_id: UUID,
+    *,
+    client: AuthenticatedClient | Client,
+    x_hospital_id: UUID,
+    x_verification_token: str | Unset = UNSET,
+
+) -> AppointmentResponse | ErrorResponse | None:
+    """ Get appointment details for a verified patient or supervisor
+
+    Args:
+        appointment_id (UUID):
+        x_hospital_id (UUID):  Example: 11111111-1111-1111-1111-111111111111.
+        x_verification_token (str | Unset):
+
+    Raises:
+        errors.UnexpectedStatus: If the server returns an undocumented status code and Client.raise_on_unexpected_status is True.
+        httpx2.TimeoutException: If the request takes longer than Client.timeout.
+
+    Returns:
+        AppointmentResponse | ErrorResponse
+     """
+
+
+    return sync_detailed(
+        appointment_id=appointment_id,
+client=client,
+x_hospital_id=x_hospital_id,
+x_verification_token=x_verification_token,
+
+    ).parsed
+
+async def asyncio_detailed(
+    appointment_id: UUID,
+    *,
+    client: AuthenticatedClient | Client,
+    x_hospital_id: UUID,
+    x_verification_token: str | Unset = UNSET,
+
+) -> Response[AppointmentResponse | ErrorResponse]:
+    """ Get appointment details for a verified patient or supervisor
+
+    Args:
+        appointment_id (UUID):
+        x_hospital_id (UUID):  Example: 11111111-1111-1111-1111-111111111111.
+        x_verification_token (str | Unset):
+
+    Raises:
+        errors.UnexpectedStatus: If the server returns an undocumented status code and Client.raise_on_unexpected_status is True.
+        httpx2.TimeoutException: If the request takes longer than Client.timeout.
+
+    Returns:
+        Response[AppointmentResponse | ErrorResponse]
+     """
+
+
+    kwargs = _get_kwargs(
+        appointment_id=appointment_id,
+x_hospital_id=x_hospital_id,
+x_verification_token=x_verification_token,
+
+    )
+
+    response = await client.get_async_httpx_client().request(
+        **kwargs
+    )
+
+    return _build_response(client=client, response=response)
+
+async def asyncio(
+    appointment_id: UUID,
+    *,
+    client: AuthenticatedClient | Client,
+    x_hospital_id: UUID,
+    x_verification_token: str | Unset = UNSET,
+
+) -> AppointmentResponse | ErrorResponse | None:
+    """ Get appointment details for a verified patient or supervisor
+
+    Args:
+        appointment_id (UUID):
+        x_hospital_id (UUID):  Example: 11111111-1111-1111-1111-111111111111.
+        x_verification_token (str | Unset):
+
+    Raises:
+        errors.UnexpectedStatus: If the server returns an undocumented status code and Client.raise_on_unexpected_status is True.
+        httpx2.TimeoutException: If the request takes longer than Client.timeout.
+
+    Returns:
+        AppointmentResponse | ErrorResponse
+     """
+
+
+    return (await asyncio_detailed(
+        appointment_id=appointment_id,
+client=client,
+x_hospital_id=x_hospital_id,
+x_verification_token=x_verification_token,
+
+    )).parsed

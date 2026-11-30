@@ -8,7 +8,8 @@ from dataclasses import dataclass, field
 from enum import Enum
 from typing import Any
 
-from anvaya_voice.backend.interface import BackendClient, HandoffSummary, JourneyStage
+from anvaya_voice.backend.interface import BackendClient, HandoffSummary
+from anvaya_voice.journey import JourneyState, validate_transition
 from anvaya_voice.language import LanguageMode, detect_language
 from anvaya_voice.logging_utils import get_structured_logger, log_event
 from anvaya_voice.prompts.instructions import GREETING_TEMPLATES, build_turn_system_prompt
@@ -46,7 +47,10 @@ class ConversationContext:
     session_id: str
     language: LanguageMode = LanguageMode.ENGLISH
     topic: ConversationTopic = ConversationTopic.GREETING
-    journey_stage: JourneyStage = JourneyStage.IDENTIFICATION
+    journey_state: JourneyState = JourneyState.CALL_STARTED
+    allowed_next_states: tuple[JourneyState, ...] | None = None
+    journey_id: str | None = None
+    call_id: str | None = None
     patient_name: str | None = None
     patient_verified: bool = False
     verified_patient_ref: str | None = None
@@ -67,7 +71,7 @@ class TurnResult:
     reply_text: str
     language: LanguageMode
     topic: ConversationTopic
-    journey_stage: JourneyStage = JourneyStage.IDENTIFICATION
+    journey_state: JourneyState = JourneyState.CALL_STARTED
     requires_confirmation: bool = False
     confirmed_action: PendingAction | None = None
     escalate_to_human: bool = False
@@ -105,20 +109,20 @@ _CONFIRM_NO_RE = re.compile(
     re.IGNORECASE,
 )
 
-_TOPIC_KEYWORDS: tuple[tuple[ConversationTopic, JourneyStage, re.Pattern[str]], ...] = (
+_TOPIC_KEYWORDS: tuple[tuple[ConversationTopic, JourneyState, re.Pattern[str]], ...] = (
     (
         ConversationTopic.APPOINTMENT_CANCEL,
-        JourneyStage.APPOINTMENT,
+        JourneyState.APPOINTMENT_SELECTION,
         re.compile(r"\b(cancel|cancellation|radd)\b", re.IGNORECASE),
     ),
     (
         ConversationTopic.APPOINTMENT_RESCHEDULE,
-        JourneyStage.APPOINTMENT,
+        JourneyState.APPOINTMENT_SELECTION,
         re.compile(r"\b(reschedule|change time|shift|postpone|prepone|badalna)\b", re.IGNORECASE),
     ),
     (
         ConversationTopic.APPOINTMENT_BOOKING,
-        JourneyStage.APPOINTMENT,
+        JourneyState.APPOINTMENT_SELECTION,
         re.compile(
             r"(\b(book|appointment|schedule|slot|consult|milna|dikhaana)\b|अपॉइंटमेंट|बुक|दिखाना)",
             re.IGNORECASE,
@@ -126,7 +130,7 @@ _TOPIC_KEYWORDS: tuple[tuple[ConversationTopic, JourneyStage, re.Pattern[str]], 
     ),
     (
         ConversationTopic.DEPARTMENT_INFO,
-        JourneyStage.PRE_VISIT_INTAKE,
+        JourneyState.INTENT_IDENTIFIED,
         re.compile(r"\b(department|timing|timings|hours|opd|cardiology|orthopedic|pediatric|kahan)\b", re.IGNORECASE),
     ),
 )
@@ -162,6 +166,45 @@ class ConversationManager:
         """Stage an action that must be explicitly confirmed before execution."""
         self.context.pending_action = action
 
+    def reconcile_backend_journey_state(
+        self,
+        authoritative_state: JourneyState,
+        *,
+        allowed_next_states: tuple[JourneyState, ...] | None = None,
+        journey_id: str | None = None,
+    ) -> None:
+        """Reconcile local conversation view with authoritative backend journey state."""
+        self.context.journey_state = authoritative_state
+        self.context.allowed_next_states = allowed_next_states
+        if journey_id is not None:
+            self.context.journey_id = journey_id
+
+    def restore_from_backend_checkpoint(
+        self,
+        *,
+        journey_id: str,
+        journey_state: JourneyState,
+        is_patient_verified_this_call: bool,
+        verified_patient_ref: str | None = None,
+    ) -> None:
+        """Resume a returning patient's persisted journey without bypassing call verification."""
+        self.context.journey_id = journey_id
+        self.context.journey_state = journey_state
+        self.context.patient_verified = is_patient_verified_this_call
+        self.context.verified_patient_ref = (
+            verified_patient_ref if is_patient_verified_this_call else None
+        )
+
+    def transition_journey_state(self, target: JourneyState) -> JourneyState:
+        """Validate and update local journey view against canonical transition rules."""
+        next_state = validate_transition(
+            self.context.journey_state,
+            target,
+            allowed_override=self.context.allowed_next_states,
+        )
+        self.context.journey_state = next_state
+        return next_state
+
     def build_handoff_summary(
         self,
         *,
@@ -184,7 +227,7 @@ class ConversationManager:
             session_id=self.context.session_id,
             reason=reason,
             patient_request=patient_request,
-            journey_state=self.context.journey_stage,
+            journey_state=self.context.journey_state,
             verified_patient_ref=self.context.verified_patient_ref,
             collected_info=collected,
             urgency_classification=urgency_classification,
@@ -201,7 +244,7 @@ class ConversationManager:
             self.context.consecutive_unclear_turns += 1
             if self.context.consecutive_unclear_turns >= MAX_CONSECUTIVE_UNCLEAR_TURNS:
                 self.context.topic = ConversationTopic.HUMAN_ESCALATION
-                self.context.journey_stage = JourneyStage.ESCALATION
+                self.context.journey_state = JourneyState.ESCALATION
                 self.context.escalated_to_human = True
                 reply = self._human_escalation_message(self.context.language)
                 self.context.history.append(LLMMessage(role="assistant", content=reply))
@@ -209,7 +252,7 @@ class ConversationManager:
                     reply_text=reply,
                     language=self.context.language,
                     topic=self.context.topic,
-                    journey_stage=self.context.journey_stage,
+                    journey_state=self.context.journey_state,
                     escalate_to_human=True,
                     escalation_reason="repeated_unclear_audio",
                 )
@@ -221,7 +264,7 @@ class ConversationManager:
                 reply_text=reply,
                 language=self.context.language,
                 topic=self.context.topic,
-                journey_stage=self.context.journey_stage,
+                journey_state=self.context.journey_state,
             )
 
         self.context.consecutive_unclear_turns = 0
@@ -240,7 +283,7 @@ class ConversationManager:
 
         if backend_safety_escalate or _MEDICAL_ADVICE_OR_EMERGENCY_RE.search(text):
             self.context.topic = ConversationTopic.MEDICAL_SAFETY_DEFLECTION
-            self.context.journey_stage = JourneyStage.ESCALATION
+            self.context.journey_state = JourneyState.ESCALATION
             self.context.escalated_to_human = True
             self.context.pending_action = None  # Stop routine workflow on safety escalation
             reply = self._medical_safety_message(self.context.language)
@@ -257,7 +300,7 @@ class ConversationManager:
                 reply_text=reply,
                 language=self.context.language,
                 topic=self.context.topic,
-                journey_stage=self.context.journey_stage,
+                journey_state=self.context.journey_state,
                 escalate_to_human=True,
                 medical_safety_triggered=True,
                 urgency_classification=backend_urgency,
@@ -267,7 +310,7 @@ class ConversationManager:
         # 2. Explicit human assistance request.
         if _HUMAN_REQUEST_RE.search(text):
             self.context.topic = ConversationTopic.HUMAN_ESCALATION
-            self.context.journey_stage = JourneyStage.ESCALATION
+            self.context.journey_state = JourneyState.ESCALATION
             self.context.escalated_to_human = True
             reply = self._human_escalation_message(self.context.language)
             self.context.history.append(LLMMessage(role="assistant", content=reply))
@@ -276,7 +319,7 @@ class ConversationManager:
                 reply_text=reply,
                 language=self.context.language,
                 topic=self.context.topic,
-                journey_stage=self.context.journey_stage,
+                journey_state=self.context.journey_state,
                 escalate_to_human=True,
                 escalation_reason="caller_requested_human",
             )
@@ -284,7 +327,7 @@ class ConversationManager:
         # 3. Verification boundary: never expose patient records before verification.
         if not self.context.patient_verified and _SENSITIVE_RECORD_REQUEST_RE.search(text):
             self.context.topic = ConversationTopic.VERIFICATION_REQUIRED
-            self.context.journey_stage = JourneyStage.VERIFICATION
+            self.context.journey_state = JourneyState.IDENTIFICATION_REQUIRED
             reply = self._verification_required_message(self.context.language)
             self.context.history.append(LLMMessage(role="assistant", content=reply))
             self.context.last_turn_interrupted = False
@@ -292,7 +335,7 @@ class ConversationManager:
                 reply_text=reply,
                 language=self.context.language,
                 topic=self.context.topic,
-                journey_stage=self.context.journey_stage,
+                journey_state=self.context.journey_state,
             )
 
         # 4. Handle explicit confirmation for a staged action.
@@ -300,6 +343,12 @@ class ConversationManager:
             if _CONFIRM_YES_RE.search(text):
                 confirmed = self.context.pending_action
                 self.context.pending_action = None
+                if confirmed.action_type in {
+                    "book_appointment",
+                    "reschedule_appointment",
+                    "cancel_appointment",
+                }:
+                    self.context.journey_state = JourneyState.APPOINTMENT_CONFIRMED
                 reply = self._action_confirmed_message(self.context.language, confirmed)
                 self.context.history.append(LLMMessage(role="assistant", content=reply))
                 self.context.last_turn_interrupted = False
@@ -307,7 +356,7 @@ class ConversationManager:
                     reply_text=reply,
                     language=self.context.language,
                     topic=self.context.topic,
-                    journey_stage=self.context.journey_stage,
+                    journey_state=self.context.journey_state,
                     confirmed_action=confirmed,
                 )
             if _CONFIRM_NO_RE.search(text):
@@ -319,14 +368,14 @@ class ConversationManager:
                     reply_text=reply,
                     language=self.context.language,
                     topic=self.context.topic,
-                    journey_stage=self.context.journey_stage,
+                    journey_state=self.context.journey_state,
                 )
 
         # 5. Topic detection (supports topic changes mid-conversation).
-        for candidate_topic, candidate_stage, pattern in _TOPIC_KEYWORDS:
+        for candidate_topic, candidate_state, pattern in _TOPIC_KEYWORDS:
             if pattern.search(text):
                 self.context.topic = candidate_topic
-                self.context.journey_stage = candidate_stage
+                self.context.journey_state = candidate_state
                 break
 
         # 6. Delegate response generation to LLM provider (Gemini or MockLLM).
@@ -347,7 +396,7 @@ class ConversationManager:
             reply_text=reply_text,
             language=self.context.language,
             topic=self.context.topic,
-            journey_stage=self.context.journey_stage,
+            journey_state=self.context.journey_state,
             requires_confirmation=self.context.pending_action is not None,
         )
 

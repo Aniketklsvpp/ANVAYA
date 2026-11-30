@@ -88,10 +88,42 @@ class SpeechConfig:
 
 
 @dataclass(frozen=True)
+class BackendConfig:
+    mode: Literal["mock", "live"] = "mock"
+    base_url: str = ""
+    service_jwt_secret: str = ""
+    service_jwt_issuer: str = "anvaya-voice-agent"
+    service_jwt_audience: str = "anvaya-backend-api"
+    service_subject: str = "anvaya-voice-worker"
+    hospital_id: str = ""
+    branch_id: str = ""
+
+    @property
+    def is_configured(self) -> bool:
+        return bool(self.base_url and self.service_jwt_secret)
+
+    def require_configured(self) -> None:
+        missing = [
+            name
+            for name, val in (
+                ("ANVAYA_BACKEND_BASE_URL", self.base_url),
+                ("ANVAYA_SERVICE_JWT_SECRET", self.service_jwt_secret),
+            )
+            if not val
+        ]
+        if missing:
+            raise ConfigurationError(
+                f"Missing live backend configuration: {', '.join(missing)}. "
+                "Set them in environment variables or use ANVAYA_BACKEND_MODE=mock."
+            )
+
+
+@dataclass(frozen=True)
 class VoiceAgentConfig:
     mode: Literal["local_mock", "livekit"] = "local_mock"
     log_level: str = "INFO"
     backend_mode: str = "mock"
+    backend: BackendConfig = field(default_factory=BackendConfig)
     livekit: LiveKitConfig = field(default_factory=LiveKitConfig)
     gemini: GeminiConfig = field(default_factory=GeminiConfig)
     speech: SpeechConfig = field(default_factory=SpeechConfig)
@@ -104,10 +136,24 @@ class VoiceAgentConfig:
         mode: Literal["local_mock", "livekit"] = (
             "livekit" if raw_mode == "livekit" else "local_mock"
         )
+        raw_backend_mode = os.getenv("ANVAYA_BACKEND_MODE", "mock").strip().lower()
+        backend_mode: Literal["mock", "live"] = (
+            "live" if raw_backend_mode == "live" else "mock"
+        )
         return cls(
             mode=mode,
             log_level=os.getenv("ANVAYA_LOG_LEVEL", "INFO").strip().upper(),
-            backend_mode=os.getenv("ANVAYA_BACKEND_MODE", "mock").strip().lower(),
+            backend_mode=backend_mode,
+            backend=BackendConfig(
+                mode=backend_mode,
+                base_url=os.getenv("ANVAYA_BACKEND_BASE_URL", "").strip(),
+                service_jwt_secret=os.getenv("ANVAYA_SERVICE_JWT_SECRET", "").strip(),
+                service_jwt_issuer=os.getenv("ANVAYA_SERVICE_JWT_ISSUER", "anvaya-voice-agent").strip(),
+                service_jwt_audience=os.getenv("ANVAYA_SERVICE_JWT_AUDIENCE", "anvaya-backend-api").strip(),
+                service_subject=os.getenv("ANVAYA_SERVICE_SUBJECT", "anvaya-voice-worker").strip(),
+                hospital_id=os.getenv("ANVAYA_HOSPITAL_ID", "").strip(),
+                branch_id=os.getenv("ANVAYA_BRANCH_ID", "").strip(),
+            ),
             livekit=LiveKitConfig(
                 url=os.getenv("LIVEKIT_URL", "").strip(),
                 api_key=os.getenv("LIVEKIT_API_KEY", "").strip(),

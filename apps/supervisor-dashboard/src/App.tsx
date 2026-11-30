@@ -1,4 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
+import type { RealtimeEventClient, SupervisorApiClient } from "./api/client";
+import { LiveSupervisorAdapter } from "./api/liveAdapter";
 import { MockSupervisorAdapter } from "./api/mockAdapter";
 import { AnalyticsPanel } from "./components/AnalyticsPanel";
 import { AuditHistoryPanel } from "./components/AuditHistoryPanel";
@@ -11,29 +13,70 @@ import type {
   AuditLogEntry,
   CallSessionRecord,
   ConnectionState,
+  ContractRealtimeEvent,
   EscalationAlert,
 } from "./types/supervisor";
 import { computeDashboardMetrics } from "./utils/metrics";
 
 type TabId = "operations" | "escalations" | "audit" | "analytics";
 
+function createAdapter(): {
+  api: SupervisorApiClient;
+  realtime: RealtimeEventClient;
+  modeError: string | null;
+} {
+  const mode = (import.meta.env.VITE_ANVAYA_DASHBOARD_MODE ?? "demo_mock").toLowerCase();
+  if (mode === "live") {
+    try {
+      const live = new LiveSupervisorAdapter({
+        baseUrl: import.meta.env.VITE_ANVAYA_API_BASE_URL ?? "",
+        token: import.meta.env.VITE_ANVAYA_SUPERVISOR_JWT ?? "",
+        hospitalId: import.meta.env.VITE_ANVAYA_HOSPITAL_ID ?? "",
+        branchId: import.meta.env.VITE_ANVAYA_BRANCH_ID || undefined,
+      });
+      return { api: live, realtime: live, modeError: null };
+    } catch (err: unknown) {
+      const mock = new MockSupervisorAdapter();
+      return {
+        api: mock,
+        realtime: mock,
+        modeError:
+          err instanceof Error
+            ? err.message
+            : "Live backend configuration is incomplete.",
+      };
+    }
+  }
+  const mock = new MockSupervisorAdapter();
+  return { api: mock, realtime: mock, modeError: null };
+}
+
+function connectionBadgeClass(state: ConnectionState): string {
+  if (state === "connected") return "badge badge-ok";
+  if (state === "auth_failed" || state === "error") return "badge badge-danger";
+  return "badge badge-warn";
+}
+
 export function App() {
-  const adapter = useMemo(() => new MockSupervisorAdapter(), []);
+  const { api, realtime, modeError } = useMemo(() => createAdapter(), []);
 
   const [tab, setTab] = useState<TabId>("operations");
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
-  const [connectionState, setConnectionState] = useState<ConnectionState>("demo_mock");
-  const [isDemoData, setIsDemoData] = useState(true);
+  const [loading, setLoading] = useState(!modeError);
+  const [error, setError] = useState<string | null>(modeError);
+  const [connectionState, setConnectionState] = useState<ConnectionState>(
+    modeError ? "error" : api.isDemoAdapter ? "demo_mock" : "connecting",
+  );
+  const [isDemoData, setIsDemoData] = useState(api.isDemoAdapter && !modeError);
   const [calls, setCalls] = useState<CallSessionRecord[]>([]);
   const [escalations, setEscalations] = useState<EscalationAlert[]>([]);
   const [auditLogs, setAuditLogs] = useState<AuditLogEntry[]>([]);
   const [selectedCallRef, setSelectedCallRef] = useState<string | null>(null);
 
   useEffect(() => {
+    if (modeError) return;
     let active = true;
 
-    adapter
+    api
       .fetchSnapshot()
       .then((snap) => {
         if (!active) return;
@@ -46,11 +89,11 @@ export function App() {
       })
       .catch((err: unknown) => {
         if (!active) return;
-        setError(err instanceof Error ? err.message : "Failed to load dashboard data");
+        setError(err instanceof Error ? err.message : "Failed to load backend snapshot");
         setLoading(false);
       });
 
-    const disconnect = adapter.connect(
+    const disconnect = realtime.connect(
       (evt) => {
         if (evt.type === "call_updated") {
           setCalls((prev) =>
@@ -60,6 +103,8 @@ export function App() {
           setEscalations((prev) => [evt.alert, ...prev]);
         } else if (evt.type === "audit_appended") {
           setAuditLogs((prev) => [evt.entry, ...prev]);
+        } else if (evt.type === "contract_event") {
+          applyContractEvent(evt.event);
         }
       },
       (state) => setConnectionState(state),
@@ -69,11 +114,123 @@ export function App() {
       active = false;
       disconnect();
     };
-  }, [adapter]);
+  }, [api, realtime, modeError]);
+
+  function applyContractEvent(evt: ContractRealtimeEvent) {
+    const callId = typeof evt.payload.call_id === "string" ? evt.payload.call_id : null;
+    if (evt.event_type === "call.started" && callId) {
+      setCalls((prev) => [
+        {
+          callRef: callId,
+          hospitalName: evt.hospital_id,
+          branchName: evt.branch_id ?? "Primary",
+          startTime: evt.occurred_at,
+          durationSeconds: 0,
+          language: "en",
+          conversationStatus: "ACTIVE",
+          currentJourneyStage: "identification",
+          currentOperation: "CALL_STARTED",
+          callStatus: "active",
+          patientVerified: false,
+          responseLatencyMs: null,
+          extractedInfo: {},
+          journeyHistory: [],
+          transcript: [],
+          toolCalls: [],
+          bookingCompleted: false,
+        },
+        ...prev,
+      ]);
+    } else if (evt.event_type === "call.ended" && callId) {
+      setCalls((prev) =>
+        prev.map((c) =>
+          c.callRef === callId ? { ...c, callStatus: "completed", conversationStatus: "ENDED" } : c,
+        ),
+      );
+    } else if (evt.event_type === "journey.transitioned" && callId) {
+      const toState =
+        typeof evt.payload.to_state === "string" ? evt.payload.to_state : "UPDATED";
+      setCalls((prev) =>
+        prev.map((c) =>
+          c.callRef === callId ? { ...c, currentOperation: toState } : c,
+        ),
+      );
+    } else if (evt.event_type === "escalation.created") {
+      const escId =
+        typeof evt.payload.escalation_id === "string"
+          ? evt.payload.escalation_id
+          : evt.event_id;
+      setEscalations((prev) => [
+        {
+          id: escId,
+          callRef: callId ?? "UNKNOWN",
+          reason:
+            typeof evt.payload.reason_code === "string"
+              ? evt.payload.reason_code
+              : "ESCALATION",
+          urgencyClassification:
+            typeof evt.payload.severity === "string" ? evt.payload.severity : "HIGH",
+          callSummary:
+            typeof evt.payload.summary === "string"
+              ? evt.payload.summary
+              : "Escalation event received",
+          verifiedPatientInfo: null,
+          completedActions: [],
+          handoffStatus: "queued",
+          assignedStaff: null,
+          createdAt: evt.occurred_at,
+        },
+        ...prev,
+      ]);
+    } else if (evt.event_type === "escalation.resolved") {
+      const escId =
+        typeof evt.payload.escalation_id === "string" ? evt.payload.escalation_id : "";
+      setEscalations((prev) =>
+        prev.map((e) =>
+          e.id === escId ? { ...e, handoffStatus: "transferred" } : e,
+        ),
+      );
+    } else if (
+      (evt.event_type === "appointment.booked" ||
+        evt.event_type === "appointment.rescheduled" ||
+        evt.event_type === "appointment.cancelled") &&
+      callId
+    ) {
+      setCalls((prev) =>
+        prev.map((c) =>
+          c.callRef === callId
+            ? {
+                ...c,
+                bookingCompleted: evt.event_type === "appointment.booked",
+                currentOperation: evt.event_type,
+              }
+            : c,
+        ),
+      );
+    }
+
+    setAuditLogs((prev) => [
+      {
+        id: evt.event_id || `EVT-${Date.now()}`,
+        timestamp: evt.occurred_at,
+        callRef: callId ?? "SYSTEM",
+        category:
+          evt.event_type === "safety.flagged"
+            ? "safety_trigger"
+            : evt.event_type.startsWith("escalation.")
+              ? "escalation"
+              : "tool_action",
+        actor: "backend_tool",
+        outcome: evt.event_type === "safety.flagged" ? "escalated" : "success",
+        summary: `SSE event: ${evt.event_type}`,
+      },
+      ...prev,
+    ]);
+  }
 
   const metrics = useMemo(
-    () => computeDashboardMetrics(calls, escalations),
-    [calls, escalations],
+    () => computeDashboardMetrics(calls, escalations, isDemoData),
+    [calls, escalations, isDemoData],
   );
 
   const selectedCall = useMemo(
@@ -82,10 +239,14 @@ export function App() {
   );
 
   async function handleAcknowledge(escalationId: string) {
-    await adapter.acknowledgeEscalation(escalationId, "Supervisor On-Duty");
-    const snap = await adapter.fetchSnapshot();
-    setEscalations(snap.escalations);
-    setAuditLogs(snap.auditLogs);
+    try {
+      await api.acknowledgeEscalation(escalationId, "Supervisor On-Duty");
+      const snap = await api.fetchSnapshot();
+      setEscalations(snap.escalations);
+      setAuditLogs(snap.auditLogs);
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : "Failed to acknowledge escalation");
+    }
   }
 
   return (
@@ -96,8 +257,8 @@ export function App() {
           <span>Hospital Operations Supervisor Console</span>
         </div>
         <div className="topbar-meta">
-          <span className="badge badge-warn">
-            Stream: {connectionState.replace(/_/g, " ")}
+          <span className={connectionBadgeClass(connectionState)}>
+            {isDemoData ? "DEMO MODE" : "LIVE"} · {connectionState.replace(/_/g, " ")}
           </span>
         </div>
       </header>
@@ -105,7 +266,7 @@ export function App() {
       {isDemoData && (
         <div className="demo-banner" role="status">
           DEMO DATA MODE: Displaying explicit mock records via MockSupervisorAdapter.
-          Live backend integration is pending Person 1&apos;s OpenAPI contract (contracts/openapi.yaml).
+          Set VITE_ANVAYA_DASHBOARD_MODE=live once Person 1&apos;s FastAPI backend is running.
         </div>
       )}
 
@@ -144,7 +305,9 @@ export function App() {
         {loading ? (
           <div className="panel empty-state">Loading supervisor console…</div>
         ) : error ? (
-          <div className="panel empty-state">Error: {error}</div>
+          <div className="panel empty-state" role="alert">
+            <strong>Backend Connection Error:</strong> {error}
+          </div>
         ) : (
           <>
             <OverviewBar metrics={metrics} isDemoData={isDemoData} />
@@ -185,4 +348,3 @@ export function App() {
     </div>
   );
 }
-

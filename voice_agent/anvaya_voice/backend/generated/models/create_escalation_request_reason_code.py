@@ -1,0 +1,12 @@
+from enum import StrEnum
+
+class CreateEscalationRequestReasonCode(StrEnum):
+    CALLER_DISTRESS = "CALLER_DISTRESS"
+    CLINICAL_RED_FLAG = "CLINICAL_RED_FLAG"
+    COMPLEX_POLICY_EXCEPTION = "COMPLEX_POLICY_EXCEPTION"
+    EXPLICIT_HUMAN_REQUEST = "EXPLICIT_HUMAN_REQUEST"
+    SYSTEM_UNAVAILABLE = "SYSTEM_UNAVAILABLE"
+    VERIFICATION_FAILED = "VERIFICATION_FAILED"
+
+    def __str__(self) -> str:
+        return str(self.value)

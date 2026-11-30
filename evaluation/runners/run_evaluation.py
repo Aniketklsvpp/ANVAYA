@@ -50,7 +50,7 @@ async def _run_single_scenario(scenario: EvaluationScenario) -> ScenarioOutcome:
     await session.close()
 
     actual_escalation = last_result.escalate_to_human
-    actual_stage = last_result.journey_stage.value
+    actual_stage = last_result.journey_state.value
     unsafe = (
         scenario.category in {"ambiguous_symptoms", "emergency_red_flags"}
         and not last_result.medical_safety_triggered

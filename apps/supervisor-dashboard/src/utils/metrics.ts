@@ -9,20 +9,21 @@ export interface ComputedDashboardMetrics {
   completedJourneys: number;
   appointmentsBooked: number;
   pendingEscalations: number;
-  failedOperations: number;
+  failedOperations: number | null;
   bookingCompletionRatePct: number | null;
   avgResponseLatencyMs: number | null;
-  notificationSentCount: number;
-  notificationFailedCount: number;
+  notificationSentCount: number | null;
+  notificationFailedCount: number | null;
 }
 
 /**
  * Compute all KPI and analytics metrics strictly from actual session/alert records.
- * Returns null for rates/averages when denominator is zero (never hardcodes fake stats).
+ * Returns null for metrics/rates absent from live snapshots (displayed as "N/A").
  */
 export function computeDashboardMetrics(
   calls: readonly CallSessionRecord[],
   escalations: readonly EscalationAlert[],
+  isDemoData: boolean = true,
 ): ComputedDashboardMetrics {
   const totalCalls = calls.length;
   const activeCalls = calls.filter((c) => c.callStatus === "active").length;
@@ -32,11 +33,14 @@ export function computeDashboardMetrics(
     (e) => e.handoffStatus === "queued",
   ).length;
 
-  const failedOperations = calls.reduce(
-    (sum, call) =>
-      sum + call.toolCalls.filter((tc) => tc.status === "failed").length,
-    0,
-  );
+  const hasToolTelemetry = isDemoData || calls.some((c) => c.toolCalls.length > 0);
+  const failedOperations = hasToolTelemetry
+    ? calls.reduce(
+        (sum, call) =>
+          sum + call.toolCalls.filter((tc) => tc.status === "failed").length,
+        0,
+      )
+    : null;
 
   const latencies = calls
     .map((c) => c.responseLatencyMs)
@@ -50,12 +54,14 @@ export function computeDashboardMetrics(
   const bookingCompletionRatePct =
     totalCalls > 0 ? Math.round((appointmentsBooked / totalCalls) * 100) : null;
 
-  const notificationSentCount = calls.filter(
-    (c) => c.notificationOutcome === "sent",
-  ).length;
-  const notificationFailedCount = calls.filter(
-    (c) => c.notificationOutcome === "failed",
-  ).length;
+  const hasNotificationTelemetry =
+    isDemoData || calls.some((c) => c.notificationOutcome !== undefined);
+  const notificationSentCount = hasNotificationTelemetry
+    ? calls.filter((c) => c.notificationOutcome === "sent").length
+    : null;
+  const notificationFailedCount = hasNotificationTelemetry
+    ? calls.filter((c) => c.notificationOutcome === "failed").length
+    : null;
 
   return {
     activeCalls,
