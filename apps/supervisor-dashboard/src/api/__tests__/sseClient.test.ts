@@ -81,12 +81,20 @@ describe("connectRealtimeSse", () => {
         );
       }
 
-      return new Response(
-        makeChunkStream([
-          'id: evt-11\nevent: escalation.resolved\ndata: {"event_id":"evt-11","event_type":"escalation.resolved","hospital_id":"hosp-1","occurred_at":"t3","payload":{"escalation_id":"e1"}}\n\n',
-        ]),
-        { status: 200 },
-      );
+      if (callCount === 2) {
+        return new Response(
+          makeChunkStream([
+            'id: evt-11\nevent: escalation.resolved\ndata: {"event_id":"evt-11","event_type":"escalation.resolved","hospital_id":"hosp-1","occurred_at":"t3","payload":{"escalation_id":"e1"}}\n\n',
+          ]),
+          { status: 200 },
+        );
+      }
+
+      return await new Promise<Response>((_resolve, reject) => {
+        init?.signal?.addEventListener("abort", () => {
+          reject(new DOMException("Aborted", "AbortError"));
+        });
+      });
     };
 
     const disconnect = connectRealtimeSse({

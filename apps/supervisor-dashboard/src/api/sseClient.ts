@@ -196,6 +196,19 @@ export function connectRealtimeSse(options: SseStreamOptions): () => void {
             },
           });
         }
+
+        if (closed || controller.signal.aborted) {
+          options.onStateChange("disconnected");
+          return;
+        }
+        attempt += 1;
+        if (attempt > maxRetries) {
+          options.onStateChange("error", "SSE stream closed by server");
+          return;
+        }
+        const reconnectDelay = Math.min(maxDelay, baseDelay * 2 ** (attempt - 1));
+        options.onStateChange("reconnecting");
+        await new Promise((resolve) => setTimeout(resolve, reconnectDelay));
       } catch (err: unknown) {
         if (closed || controller.signal.aborted) {
           options.onStateChange("disconnected");
