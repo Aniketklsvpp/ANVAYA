@@ -1,0 +1,2802 @@
+openapi: 3.0.3
+info:
+  title: ANVAYA Hospital Receptionist & Patient-Journey API
+  version: 1.0.0
+  description: |
+    Authoritative REST and Server-Sent Events (SSE) contract between:
+    - ANVAYA Backend Modular Monolith (Person 1 — FastAPI + PostgreSQL)
+    - LiveKit + Gemini/Google ADK Voice Agent (Person 2)
+    - React Supervisor Dashboard (Person 2)
+
+    Core Guarantees:
+    1. Every hospital-specific operation is tenant-scoped via `X-Hospital-ID` (and optional `X-Branch-ID`).
+    2. Caller ID is treated strictly as metadata and NEVER grants identity verification.
+    3. Protected Health Information (PHI) is blocked until verification succeeds (`403 PATIENT_NOT_VERIFIED`).
+    4. Appointment booking, rescheduling, registration, escalations, and notifications support `Idempotency-Key`.
+    5. Appointment booking and rescheduling atomically revalidate slot availability and require `explicit_confirmation: true`.
+    6. Safety evaluation (`POST /safety/evaluate`) is deterministic and independent of any LLM.
+    7. Hospital knowledge queries return only approved, cited content (`found: false` when absent; never fabricated).
+  contact:
+    name: ANVAYA Backend Architecture (CodeRed '26 Track 2)
+
+servers:
+  - url: http://localhost:8000/api/v1
+    description: Local Development Server
+  - url: https://api.anvaya.example.com/api/v1
+    description: Staging / Production Server Template
+
+tags:
+  - name: System
+    description: Service health and readiness
+  - name: Hospitals
+    description: B. Hospital and branch resolution
+  - name: Calls
+    description: A. Call session lifecycle management
+  - name: Patients
+    description: C & D. Patient lookup, verification, and registration
+  - name: Journeys
+    description: E. Persistent patient-journey state machine
+  - name: Discovery
+    description: F. Department and doctor discovery
+  - name: Appointments
+    description: G, H, I, J. Slot availability, booking, rescheduling, and cancellation
+  - name: Knowledge
+    description: K. Approved hospital knowledge queries
+  - name: Safety
+    description: L. Deterministic, LLM-independent safety evaluation
+  - name: Escalations
+    description: M. Structured human escalation and supervisor resolution
+  - name: Operations
+    description: N, O, P. Queue, billing, and report-status enquiries
+  - name: Notifications
+    description: Q. Patient notifications
+  - name: Dashboard
+    description: R & S. Supervisor dashboard snapshots and real-time SSE stream
+
+security:
+  - BearerAuth: []
+
+paths:
+  /health:
+    get:
+      tags: [System]
+      summary: Health and readiness check
+      operationId: getHealth
+      security: []
+      responses:
+        "200":
+          description: Service is healthy
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HealthResponse"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailableError"
+
+  /hospitals/resolve:
+    get:
+      tags: [Hospitals]
+      summary: Resolve hospital and branch tenant metadata
+      description: |
+        Pre-tenant-header discovery endpoint used at call start to resolve `hospital_id`
+        and `branch_id` from an inbound dialed phone number (DID), hospital code, or tenant slug.
+      operationId: resolveHospital
+      parameters:
+        - name: did_number
+          in: query
+          description: Dialed inbound hospital phone number in E.164 format
+          required: false
+          schema:
+            type: string
+            example: "+918040001100"
+        - name: hospital_code
+          in: query
+          description: Short hospital code or tenant slug
+          required: false
+          schema:
+            type: string
+            example: "anvaya-blr"
+      responses:
+        "200":
+          description: Resolved hospital and branch context
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HospitalResolutionResponse"
+        "400":
+          $ref: "#/components/responses/BadRequestError"
+        "401":
+          $ref: "#/components/responses/UnauthorizedError"
+        "404":
+          $ref: "#/components/responses/NotFoundError"
+
+  /hospitals/{hospital_id}/branches:
+    get:
+      tags: [Hospitals]
+      summary: List active branches for a hospital
+      operationId: listHospitalBranches
+      parameters:
+        - $ref: "#/components/parameters/HospitalIdPath"
+        - $ref: "#/components/parameters/HospitalIdHeader"
+        - name: active_only
+          in: query
+          required: false
+          schema:
+            type: boolean
+            default: true
+      responses:
+        "200":
+          description: List of branches
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BranchListResponse"
+        "401":
+          $ref: "#/components/responses/UnauthorizedError"
+        "403":
+          $ref: "#/components/responses/ForbiddenError"
+        "404":
+          $ref: "#/components/responses/NotFoundError"
+
+  /calls:
+    post:
+      tags: [Calls]
+      summary: Start a new call session and initialize or link a patient journey
+      description: |
+        Creates a call record and initializes a patient journey in `CALL_STARTED`.
+        `caller_number` is stored strictly as unverified telephony metadata and never
+        grants patient verification.
+      operationId: startCallSession
+      parameters:
+        - $ref: "#/components/parameters/HospitalIdHeader"
+        - $ref: "#/components/parameters/BranchIdHeaderOptional"
+        - $ref: "#/components/parameters/IdempotencyKeyOptional"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/StartCallRequest"
+      responses:
+        "201":
+          description: Call session created
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CallSessionResponse"
+        "400":
+          $ref: "#/components/responses/BadRequestError"
+        "401":
+          $ref: "#/components/responses/UnauthorizedError"
+        "422":
+          $ref: "#/components/responses/ValidationError"
+
+  /calls/{call_id}:
+    get:
+      tags: [Calls]
+      summary: Get call session details
+      operationId: getCallSession
+      parameters:
+        - $ref: "#/components/parameters/HospitalIdHeader"
+        - $ref: "#/components/parameters/CallIdPath"
+      responses:
+        "200":
+          description: Call session state
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CallSessionResponse"
+        "401":
+          $ref: "#/components/responses/UnauthorizedError"
+        "404":
+          $ref: "#/components/responses/NotFoundError"
+
+  /calls/{call_id}/end:
+    post:
+      tags: [Calls]
+      summary: End a call session and checkpoint patient journey state
+      operationId: endCallSession
+      parameters:
+        - $ref: "#/components/parameters/HospitalIdHeader"
+        - $ref: "#/components/parameters/CallIdPath"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/EndCallRequest"
+      responses:
+        "200":
+          description: Call ended and checkpoint persisted
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CallSessionResponse"
+        "401":
+          $ref: "#/components/responses/UnauthorizedError"
+        "404":
+          $ref: "#/components/responses/NotFoundError"
+        "409":
+          $ref: "#/components/responses/ConflictError"
+
+  /patients/lookup:
+    post:
+      tags: [Patients]
+      summary: Look up a patient candidate without exposing PHI
+      description: |
+        Checks whether a patient exists within the tenant hospital using phone, MRN, or email.
+        Returns ONLY masked verification challenge metadata (zero PHI: no name, DOB, address,
+        or medical/appointment details).
+      operationId: lookupPatientCandidate
+      parameters:
+        - $ref: "#/components/parameters/HospitalIdHeader"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PatientLookupRequest"
+      responses:
+        "200":
+          description: Lookup result with zero PHI
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PatientLookupResponse"
+        "400":
+          $ref: "#/components/responses/BadRequestError"
+        "401":
+          $ref: "#/components/responses/UnauthorizedError"
+        "422":
+          $ref: "#/components/responses/ValidationError"
+
+  /patients/verification/start:
+    post:
+      tags: [Patients]
+      summary: Start patient identity verification challenge
+      description: |
+        Dispatches an OTP or initiates a knowledge-based verification challenge for a call session
+        and transitions the linked journey to `VERIFICATION_PENDING`.
+      operationId: startPatientVerification
+      parameters:
+        - $ref: "#/components/parameters/HospitalIdHeader"
+        - $ref: "#/components/parameters/IdempotencyKeyOptional"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/StartVerificationRequest"
+      responses:
+        "200":
+          description: Verification challenge issued
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/StartVerificationResponse"
+        "400":
+          $ref: "#/components/responses/BadRequestError"
+        "401":
+          $ref: "#/components/responses/UnauthorizedError"
+        "404":
+          $ref: "#/components/responses/NotFoundError"
+        "429":
+          $ref: "#/components/responses/RateLimitError"
+
+  /patients/verification/verify:
+    post:
+      tags: [Patients]
+      summary: Verify patient challenge and issue verification token
+      description: |
+        Validates the OTP or knowledge factors. On success, binds `patient_id` as verified
+        for the active `call_id`, transitions journey to `VERIFIED` (or resumes an existing
+        open journey for that patient), and issues a short-lived `verification_token`.
+      operationId: verifyPatientChallenge
+      parameters:
+        - $ref: "#/components/parameters/HospitalIdHeader"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/VerifyChallengeRequest"
+      responses:
+        "200":
+          description: Verification succeeded
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/VerifyChallengeResponse"
+        "400":
+          $ref: "#/components/responses/BadRequestError"
+        "401":
+          $ref: "#/components/responses/UnauthorizedError"
+        "403":
+          $ref: "#/components/responses/ForbiddenError"
+        "404":
+          $ref: "#/components/responses/NotFoundError"
+        "429":
+          $ref: "#/components/responses/RateLimitError"
+
+  /patients/{patient_id}:
+    get:
+      tags: [Patients]
+      summary: Get verified patient profile
+      description: Requires an active verified session (`X-Verification-Token` or supervisor role).
+      operationId: getVerifiedPatient
+      parameters:
+        - $ref: "#/components/parameters/HospitalIdHeader"
+        - $ref: "#/components/parameters/PatientIdPath"
+        - $ref: "#/components/parameters/VerificationTokenHeaderOptional"
+      responses:
+        "200":
+          description: Verified patient profile
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PatientProfile"
+        "401":
+          $ref: "#/components/responses/UnauthorizedError"
+        "403":
+          $ref: "#/components/responses/ForbiddenError"
+        "404":
+          $ref: "#/components/responses/NotFoundError"
+
+  /patients:
+    post:
+      tags: [Patients]
+      summary: Register a new patient
+      description: |
+        Creates a new patient record within the tenant hospital, links it to the active call
+        and journey, and records explicit consent. Idempotent via `Idempotency-Key`.
+      operationId: registerPatient
+      parameters:
+        - $ref: "#/components/parameters/HospitalIdHeader"
+        - $ref: "#/components/parameters/BranchIdHeaderOptional"
+        - $ref: "#/components/parameters/IdempotencyKeyRequired"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RegisterPatientRequest"
+      responses:
+        "201":
+          description: Patient registered
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RegisterPatientResponse"
+        "400":
+          $ref: "#/components/responses/BadRequestError"
+        "401":
+          $ref: "#/components/responses/UnauthorizedError"
+        "409":
+          $ref: "#/components/responses/ConflictError"
+        "422":
+          $ref: "#/components/responses/ValidationError"
+
+  /journeys/{journey_id}:
+    get:
+      tags: [Journeys]
+      summary: Get current patient-journey state and allowed transitions
+      description: |
+        Returns persisted journey state, active call reference, and `allowed_next_states`.
+        Patient-identifying checkpoint fields are redacted unless the caller session is verified.
+      operationId: getJourney
+      parameters:
+        - $ref: "#/components/parameters/HospitalIdHeader"
+        - $ref: "#/components/parameters/JourneyIdPath"
+        - $ref: "#/components/parameters/VerificationTokenHeaderOptional"
+      responses:
+        "200":
+          description: Journey state
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/JourneyResponse"
+        "401":
+          $ref: "#/components/responses/UnauthorizedError"
+        "404":
+          $ref: "#/components/responses/NotFoundError"
+
+  /journeys/{journey_id}/transitions:
+    post:
+      tags: [Journeys]
+      summary: Transition patient-journey state
+      description: |
+        Validates and commits a state transition in the deterministic state machine.
+        Returns `409 INVALID_STATE_TRANSITION` if the transition violates state machine rules
+        or mandatory guards.
+      operationId: transitionJourneyState
+      parameters:
+        - $ref: "#/components/parameters/HospitalIdHeader"
+        - $ref: "#/components/parameters/JourneyIdPath"
+        - $ref: "#/components/parameters/VerificationTokenHeaderOptional"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/JourneyTransitionRequest"
+      responses:
+        "200":
+          description: Transition committed
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/JourneyResponse"
+        "400":
+          $ref: "#/components/responses/BadRequestError"
+        "401":
+          $ref: "#/components/responses/UnauthorizedError"
+        "403":
+          $ref: "#/components/responses/ForbiddenError"
+        "404":
+          $ref: "#/components/responses/NotFoundError"
+        "409":
+          $ref: "#/components/responses/ConflictError"
+
+  /journeys/{journey_id}/history:
+    get:
+      tags: [Journeys]
+      summary: Get ordered transition audit history for a patient journey
+      operationId: getJourneyHistory
+      parameters:
+        - $ref: "#/components/parameters/HospitalIdHeader"
+        - $ref: "#/components/parameters/JourneyIdPath"
+      responses:
+        "200":
+          description: Chronological transition history
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/JourneyHistoryResponse"
+        "401":
+          $ref: "#/components/responses/UnauthorizedError"
+        "404":
+          $ref: "#/components/responses/NotFoundError"
+
+  /departments:
+    get:
+      tags: [Discovery]
+      summary: Discover hospital departments
+      operationId: listDepartments
+      parameters:
+        - $ref: "#/components/parameters/HospitalIdHeader"
+        - $ref: "#/components/parameters/BranchIdHeaderOptional"
+        - name: query
+          in: query
+          required: false
+          description: Optional name or administrative service keyword filter
+          schema:
+            type: string
+            example: "cardiology"
+      responses:
+        "200":
+          description: List of matching departments
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DepartmentListResponse"
+        "401":
+          $ref: "#/components/responses/UnauthorizedError"
+
+  /doctors:
+    get:
+      tags: [Discovery]
+      summary: Discover doctors by department, branch, or spoken language
+      operationId: listDoctors
+      parameters:
+        - $ref: "#/components/parameters/HospitalIdHeader"
+        - $ref: "#/components/parameters/BranchIdHeaderOptional"
+        - name: department_id
+          in: query
+          required: false
+          schema:
+            type: string
+            format: uuid
+        - name: language
+          in: query
+          required: false
+          description: BCP-47 or ISO-639-1 language code (e.g., en, hi, kn, ta)
+          schema:
+            type: string
+            example: "hi"
+        - name: query
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: accepting_new_patients
+          in: query
+          required: false
+          schema:
+            type: boolean
+      responses:
+        "200":
+          description: List of matching doctors
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DoctorListResponse"
+        "401":
+          $ref: "#/components/responses/UnauthorizedError"
+
+  /appointments/availability:
+    get:
+      tags: [Appointments]
+      summary: Check real-time appointment slot availability
+      operationId: getAppointmentAvailability
+      parameters:
+        - $ref: "#/components/parameters/HospitalIdHeader"
+        - $ref: "#/components/parameters/BranchIdHeaderRequired"
+        - name: department_id
+          in: query
+          required: false
+          schema:
+            type: string
+            format: uuid
+        - name: doctor_id
+          in: query
+          required: false
+          schema:
+            type: string
+            format: uuid
+        - name: date_from
+          in: query
+          required: true
+          schema:
+            type: string
+            format: date
+            example: "2026-12-01"
+        - name: date_to
+          in: query
+          required: true
+          schema:
+            type: string
+            format: date
+            example: "2026-12-03"
+        - name: consultation_type
+          in: query
+          required: false
+          schema:
+            $ref: "#/components/schemas/ConsultationType"
+      responses:
+        "200":
+          description: Available appointment slots
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AvailabilityResponse"
+        "400":
+          $ref: "#/components/responses/BadRequestError"
+        "401":
+          $ref: "#/components/responses/UnauthorizedError"
+        "422":
+          $ref: "#/components/responses/ValidationError"
+
+  /appointments:
+    get:
+      tags: [Appointments]
+      summary: List appointments for a verified patient
+      description: |
+        Returns existing appointments (including `preparation_required` and
+        `preparation_instructions`) for a verified patient so returning callers can
+        check, prepare for, reschedule, or cancel bookings. Requires `X-Verification-Token`.
+      operationId: listPatientAppointments
+      parameters:
+        - $ref: "#/components/parameters/HospitalIdHeader"
+        - $ref: "#/components/parameters/BranchIdHeaderOptional"
+        - $ref: "#/components/parameters/VerificationTokenHeaderRequired"
+        - name: patient_id
+          in: query
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: status
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [CONFIRMED, RESCHEDULED, CANCELLED, CHECKED_IN, COMPLETED]
+      responses:
+        "200":
+          description: Verified patient appointments
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AppointmentListResponse"
+        "401":
+          $ref: "#/components/responses/UnauthorizedError"
+        "403":
+          $ref: "#/components/responses/ForbiddenError"
+    post:
+      tags: [Appointments]
+      summary: Book an appointment (idempotent, verified, explicitly confirmed)
+      description: |
+        Books a slot for a verified patient. Enforces:
+        - Verified session (`X-Verification-Token`)
+        - `explicit_confirmation: true`
+        - Atomic DB lock & slot revalidation before commit
+        - Idempotency via `Idempotency-Key`
+        - Transitions linked journey to `APPOINTMENT_CONFIRMED`
+      operationId: bookAppointment
+      parameters:
+        - $ref: "#/components/parameters/HospitalIdHeader"
+        - $ref: "#/components/parameters/BranchIdHeaderRequired"
+        - $ref: "#/components/parameters/VerificationTokenHeaderRequired"
+        - $ref: "#/components/parameters/IdempotencyKeyRequired"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/BookAppointmentRequest"
+      responses:
+        "201":
+          description: Appointment confirmed
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AppointmentResponse"
+        "400":
+          $ref: "#/components/responses/BadRequestError"
+        "401":
+          $ref: "#/components/responses/UnauthorizedError"
+        "403":
+          $ref: "#/components/responses/ForbiddenError"
+        "404":
+          $ref: "#/components/responses/NotFoundError"
+        "409":
+          $ref: "#/components/responses/ConflictError"
+        "422":
+          $ref: "#/components/responses/ValidationError"
+
+  /appointments/{appointment_id}:
+    get:
+      tags: [Appointments]
+      summary: Get appointment details for a verified patient or supervisor
+      operationId: getAppointment
+      parameters:
+        - $ref: "#/components/parameters/HospitalIdHeader"
+        - $ref: "#/components/parameters/AppointmentIdPath"
+        - $ref: "#/components/parameters/VerificationTokenHeaderOptional"
+      responses:
+        "200":
+          description: Appointment details
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AppointmentResponse"
+        "401":
+          $ref: "#/components/responses/UnauthorizedError"
+        "403":
+          $ref: "#/components/responses/ForbiddenError"
+        "404":
+          $ref: "#/components/responses/NotFoundError"
+
+  /appointments/{appointment_id}/reschedule:
+    post:
+      tags: [Appointments]
+      summary: Reschedule an existing appointment atomically
+      description: |
+        Atomically revalidates `new_slot_id`, marks the previous slot available, commits the
+        rescheduled booking, and records an audit event. Requires `explicit_confirmation: true`
+        and verified patient identity.
+      operationId: rescheduleAppointment
+      parameters:
+        - $ref: "#/components/parameters/HospitalIdHeader"
+        - $ref: "#/components/parameters/AppointmentIdPath"
+        - $ref: "#/components/parameters/VerificationTokenHeaderRequired"
+        - $ref: "#/components/parameters/IdempotencyKeyRequired"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RescheduleAppointmentRequest"
+      responses:
+        "200":
+          description: Appointment rescheduled
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AppointmentResponse"
+        "400":
+          $ref: "#/components/responses/BadRequestError"
+        "401":
+          $ref: "#/components/responses/UnauthorizedError"
+        "403":
+          $ref: "#/components/responses/ForbiddenError"
+        "404":
+          $ref: "#/components/responses/NotFoundError"
+        "409":
+          $ref: "#/components/responses/ConflictError"
+        "422":
+          $ref: "#/components/responses/ValidationError"
+
+  /appointments/{appointment_id}/cancel:
+    post:
+      tags: [Appointments]
+      summary: Cancel an appointment and release the slot
+      operationId: cancelAppointment
+      parameters:
+        - $ref: "#/components/parameters/HospitalIdHeader"
+        - $ref: "#/components/parameters/AppointmentIdPath"
+        - $ref: "#/components/parameters/VerificationTokenHeaderRequired"
+        - $ref: "#/components/parameters/IdempotencyKeyRequired"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CancelAppointmentRequest"
+      responses:
+        "200":
+          description: Appointment cancelled
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AppointmentResponse"
+        "400":
+          $ref: "#/components/responses/BadRequestError"
+        "401":
+          $ref: "#/components/responses/UnauthorizedError"
+        "403":
+          $ref: "#/components/responses/ForbiddenError"
+        "404":
+          $ref: "#/components/responses/NotFoundError"
+        "409":
+          $ref: "#/components/responses/ConflictError"
+
+  /knowledge/query:
+    post:
+      tags: [Knowledge]
+      summary: Query approved hospital knowledge documents
+      description: |
+        Retrieves strictly approved hospital operational facts (visiting hours, insurance panels,
+        pre-visit prep instructions, directions, policies). Never fabricates missing information;
+        returns `found: false` with `answer_policy: DO_NOT_FABRICATE` when no approved match exists.
+      operationId: queryApprovedKnowledge
+      parameters:
+        - $ref: "#/components/parameters/HospitalIdHeader"
+        - $ref: "#/components/parameters/BranchIdHeaderOptional"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/KnowledgeQueryRequest"
+      responses:
+        "200":
+          description: Grounded knowledge search result
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/KnowledgeQueryResponse"
+        "401":
+          $ref: "#/components/responses/UnauthorizedError"
+        "422":
+          $ref: "#/components/responses/ValidationError"
+
+  /safety/evaluate:
+    post:
+      tags: [Safety]
+      summary: Evaluate caller text and signals using deterministic safety rules
+      description: |
+        Evaluates red-flag symptoms, emergency phrases, distress cues, and administrative risks
+        independently of Gemini/LLMs. Logs an audit record whenever `risk_level` is `HIGH` or `CRITICAL`.
+      operationId: evaluateSafety
+      parameters:
+        - $ref: "#/components/parameters/HospitalIdHeader"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SafetyEvaluateRequest"
+      responses:
+        "200":
+          description: Deterministic safety assessment
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SafetyEvaluateResponse"
+        "401":
+          $ref: "#/components/responses/UnauthorizedError"
+        "422":
+          $ref: "#/components/responses/ValidationError"
+
+  /escalations:
+    post:
+      tags: [Escalations]
+      summary: Create a structured human escalation handoff
+      description: |
+        Transitions the linked journey to `ESCALATION`, records a structured clinical/operational
+        handoff payload, writes an audit entry, and emits an `escalation.created` SSE alert.
+      operationId: createEscalation
+      parameters:
+        - $ref: "#/components/parameters/HospitalIdHeader"
+        - $ref: "#/components/parameters/BranchIdHeaderOptional"
+        - $ref: "#/components/parameters/IdempotencyKeyRequired"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateEscalationRequest"
+      responses:
+        "201":
+          description: Escalation created and dispatched
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EscalationResponse"
+        "400":
+          $ref: "#/components/responses/BadRequestError"
+        "401":
+          $ref: "#/components/responses/UnauthorizedError"
+        "404":
+          $ref: "#/components/responses/NotFoundError"
+        "422":
+          $ref: "#/components/responses/ValidationError"
+
+  /escalations/{escalation_id}:
+    get:
+      tags: [Escalations]
+      summary: Get escalation handoff details
+      operationId: getEscalation
+      parameters:
+        - $ref: "#/components/parameters/HospitalIdHeader"
+        - $ref: "#/components/parameters/EscalationIdPath"
+      responses:
+        "200":
+          description: Escalation details
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EscalationResponse"
+        "401":
+          $ref: "#/components/responses/UnauthorizedError"
+        "404":
+          $ref: "#/components/responses/NotFoundError"
+
+  /escalations/{escalation_id}/resolve:
+    post:
+      tags: [Escalations]
+      summary: Supervisor claim or resolution of an escalation
+      description: |
+        Used by supervisor staff to claim, resolve, or close an escalation, optionally resuming
+        the patient journey to a specified safe state (`VERIFIED`, `APPOINTMENT_SELECTION`,
+        `IN_HOSPITAL_COORDINATION`, or `COMPLETED`).
+      operationId: resolveEscalation
+      parameters:
+        - $ref: "#/components/parameters/HospitalIdHeader"
+        - $ref: "#/components/parameters/EscalationIdPath"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ResolveEscalationRequest"
+      responses:
+        "200":
+          description: Escalation updated
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EscalationResponse"
+        "401":
+          $ref: "#/components/responses/UnauthorizedError"
+        "403":
+          $ref: "#/components/responses/ForbiddenError"
+        "404":
+          $ref: "#/components/responses/NotFoundError"
+        "409":
+          $ref: "#/components/responses/ConflictError"
+
+  /operations/queues:
+    get:
+      tags: [Operations]
+      summary: Query live OPD queue status
+      description: |
+        Returns department or doctor queue wait estimates. If `patient_id` or `appointment_id`
+        is supplied to retrieve a patient's personal queue token, `X-Verification-Token` is required.
+      operationId: getQueueStatus
+      parameters:
+        - $ref: "#/components/parameters/HospitalIdHeader"
+        - $ref: "#/components/parameters/BranchIdHeaderRequired"
+        - $ref: "#/components/parameters/VerificationTokenHeaderOptional"
+        - name: department_id
+          in: query
+          required: false
+          schema:
+            type: string
+            format: uuid
+        - name: doctor_id
+          in: query
+          required: false
+          schema:
+            type: string
+            format: uuid
+        - name: patient_id
+          in: query
+          required: false
+          schema:
+            type: string
+            format: uuid
+        - name: appointment_id
+          in: query
+          required: false
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: Live OPD queue status
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/QueueStatusResponse"
+        "401":
+          $ref: "#/components/responses/UnauthorizedError"
+        "403":
+          $ref: "#/components/responses/ForbiddenError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailableError"
+
+  /operations/billing:
+    get:
+      tags: [Operations]
+      summary: Query verified patient billing and invoice status
+      description: Strictly requires `X-Verification-Token` matching `patient_id`.
+      operationId: getPatientBilling
+      parameters:
+        - $ref: "#/components/parameters/HospitalIdHeader"
+        - $ref: "#/components/parameters/VerificationTokenHeaderRequired"
+        - name: patient_id
+          in: query
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: Billing summary
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BillingStatusResponse"
+        "401":
+          $ref: "#/components/responses/UnauthorizedError"
+        "403":
+          $ref: "#/components/responses/ForbiddenError"
+        "404":
+          $ref: "#/components/responses/NotFoundError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailableError"
+
+  /operations/reports:
+    get:
+      tags: [Operations]
+      summary: Query verified patient lab/imaging report readiness status
+      description: |
+        Strictly requires `X-Verification-Token` matching `patient_id`. Returns administrative
+        readiness status only (e.g., `PROCESSING`, `READY_FOR_PICKUP`) and never clinical
+        interpretations or diagnoses.
+      operationId: getPatientReportStatus
+      parameters:
+        - $ref: "#/components/parameters/HospitalIdHeader"
+        - $ref: "#/components/parameters/VerificationTokenHeaderRequired"
+        - name: patient_id
+          in: query
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: Report readiness statuses
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ReportStatusResponse"
+        "401":
+          $ref: "#/components/responses/UnauthorizedError"
+        "403":
+          $ref: "#/components/responses/ForbiddenError"
+        "404":
+          $ref: "#/components/responses/NotFoundError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailableError"
+
+  /notifications:
+    post:
+      tags: [Notifications]
+      summary: Send or schedule a patient notification
+      operationId: sendNotification
+      parameters:
+        - $ref: "#/components/parameters/HospitalIdHeader"
+        - $ref: "#/components/parameters/IdempotencyKeyRequired"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/NotificationRequest"
+      responses:
+        "202":
+          description: Notification accepted for delivery
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NotificationResponse"
+        "400":
+          $ref: "#/components/responses/BadRequestError"
+        "401":
+          $ref: "#/components/responses/UnauthorizedError"
+        "404":
+          $ref: "#/components/responses/NotFoundError"
+        "422":
+          $ref: "#/components/responses/ValidationError"
+
+  /dashboard/overview:
+    get:
+      tags: [Dashboard]
+      summary: Get supervisor dashboard operational snapshot
+      operationId: getDashboardOverview
+      parameters:
+        - $ref: "#/components/parameters/HospitalIdHeader"
+        - $ref: "#/components/parameters/BranchIdHeaderOptional"
+      responses:
+        "200":
+          description: Dashboard snapshot metrics
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DashboardOverviewResponse"
+        "401":
+          $ref: "#/components/responses/UnauthorizedError"
+        "403":
+          $ref: "#/components/responses/ForbiddenError"
+
+  /dashboard/calls:
+    get:
+      tags: [Dashboard]
+      summary: List active and recent calls with journey states
+      operationId: listDashboardCalls
+      parameters:
+        - $ref: "#/components/parameters/HospitalIdHeader"
+        - $ref: "#/components/parameters/BranchIdHeaderOptional"
+        - name: status
+          in: query
+          required: false
+          schema:
+            $ref: "#/components/schemas/CallStatus"
+        - $ref: "#/components/parameters/LimitParam"
+        - $ref: "#/components/parameters/OffsetParam"
+      responses:
+        "200":
+          description: Paginated call list
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DashboardCallsResponse"
+        "401":
+          $ref: "#/components/responses/UnauthorizedError"
+        "403":
+          $ref: "#/components/responses/ForbiddenError"
+
+  /dashboard/escalations:
+    get:
+      tags: [Dashboard]
+      summary: List escalations for supervisor triage
+      operationId: listDashboardEscalations
+      parameters:
+        - $ref: "#/components/parameters/HospitalIdHeader"
+        - $ref: "#/components/parameters/BranchIdHeaderOptional"
+        - name: status
+          in: query
+          required: false
+          schema:
+            $ref: "#/components/schemas/EscalationStatus"
+        - name: severity
+          in: query
+          required: false
+          schema:
+            $ref: "#/components/schemas/SafetyRiskLevel"
+        - $ref: "#/components/parameters/LimitParam"
+        - $ref: "#/components/parameters/OffsetParam"
+      responses:
+        "200":
+          description: Paginated escalation list
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DashboardEscalationsResponse"
+        "401":
+          $ref: "#/components/responses/UnauthorizedError"
+        "403":
+          $ref: "#/components/responses/ForbiddenError"
+
+  /dashboard/audit-logs:
+    get:
+      tags: [Dashboard]
+      summary: Query immutable operational audit logs
+      operationId: listAuditLogs
+      parameters:
+        - $ref: "#/components/parameters/HospitalIdHeader"
+        - name: resource_type
+          in: query
+          required: false
+          schema:
+            type: string
+            example: "appointment"
+        - name: resource_id
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: call_id
+          in: query
+          required: false
+          schema:
+            type: string
+            format: uuid
+        - $ref: "#/components/parameters/LimitParam"
+        - $ref: "#/components/parameters/OffsetParam"
+      responses:
+        "200":
+          description: Paginated audit log entries
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AuditLogListResponse"
+        "401":
+          $ref: "#/components/responses/UnauthorizedError"
+        "403":
+          $ref: "#/components/responses/ForbiddenError"
+
+  /events/stream:
+    get:
+      tags: [Dashboard]
+      summary: Subscribe to real-time tenant-scoped dashboard events (SSE)
+      description: |
+        Streams Server-Sent Events (`text/event-stream`) scoped to `X-Hospital-ID` and optional
+        `X-Branch-ID`. Supports `Last-Event-ID` header for replay on reconnect.
+      operationId: streamDashboardEvents
+      parameters:
+        - $ref: "#/components/parameters/HospitalIdHeader"
+        - $ref: "#/components/parameters/BranchIdHeaderOptional"
+        - name: Last-Event-ID
+          in: header
+          required: false
+          description: Last received event UUID to resume missed events on reconnect
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Server-Sent Events stream (`id`, `event`, `data` JSON matching `RealtimeEvent`)
+          content:
+            text/event-stream:
+              schema:
+                type: string
+                example: |
+                  id: evt_01JXYZ
+                  event: escalation.created
+                  data: {"event_id":"evt_01JXYZ","event_type":"escalation.created","hospital_id":"11111111-1111-1111-1111-111111111111","occurred_at":"2026-12-01T09:15:00Z","payload":{"escalation_id":"22222222-2222-2222-2222-222222222222","severity":"CRITICAL"}}
+        "401":
+          $ref: "#/components/responses/UnauthorizedError"
+        "403":
+          $ref: "#/components/responses/ForbiddenError"
+
+components:
+  securitySchemes:
+    BearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: |
+        Short-lived service JWT (for voice_agent: iss, aud, sub, hospital_id, branch_id,
+        call_id, scopes, iat, exp) or supervisor staff JWT (for supervisor dashboard).
+        Never treated as proof of patient verification.
+
+  parameters:
+    HospitalIdHeader:
+      name: X-Hospital-ID
+      in: header
+      required: true
+      description: Tenant hospital UUID scoping the operation
+      schema:
+        type: string
+        format: uuid
+        example: "11111111-1111-1111-1111-111111111111"
+    BranchIdHeaderOptional:
+      name: X-Branch-ID
+      in: header
+      required: false
+      description: Optional branch UUID when scoping to a specific hospital campus
+      schema:
+        type: string
+        format: uuid
+    BranchIdHeaderRequired:
+      name: X-Branch-ID
+      in: header
+      required: true
+      description: Required branch UUID for branch-specific slot/queue/registration operations
+      schema:
+        type: string
+        format: uuid
+    VerificationTokenHeaderRequired:
+      name: X-Verification-Token
+      in: header
+      required: true
+      description: Short-lived patient verification token issued by /patients/verification/verify
+      schema:
+        type: string
+    VerificationTokenHeaderOptional:
+      name: X-Verification-Token
+      in: header
+      required: false
+      description: Optional patient verification token when accessing PHI-sensitive fields
+      schema:
+        type: string
+    IdempotencyKeyRequired:
+      name: Idempotency-Key
+      in: header
+      required: true
+      description: Client-generated UUID/token ensuring safe retries without duplicate side effects
+      schema:
+        type: string
+        minLength: 8
+        maxLength: 128
+        example: "idem-9f8c7b6a-1122-4455-8899-aabbccddeeff"
+    IdempotencyKeyOptional:
+      name: Idempotency-Key
+      in: header
+      required: false
+      schema:
+        type: string
+        minLength: 8
+        maxLength: 128
+    HospitalIdPath:
+      name: hospital_id
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+    CallIdPath:
+      name: call_id
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+    PatientIdPath:
+      name: patient_id
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+    JourneyIdPath:
+      name: journey_id
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+    AppointmentIdPath:
+      name: appointment_id
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+    EscalationIdPath:
+      name: escalation_id
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+    LimitParam:
+      name: limit
+      in: query
+      required: false
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 100
+        default: 20
+    OffsetParam:
+      name: offset
+      in: query
+      required: false
+      schema:
+        type: integer
+        minimum: 0
+        default: 0
+
+  responses:
+    BadRequestError:
+      description: Malformed request or missing required tenant/query context
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+    UnauthorizedError:
+      description: Missing or invalid Bearer token
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+    ForbiddenError:
+      description: Access denied (e.g., PATIENT_NOT_VERIFIED, TENANT_MISMATCH, or insufficient role)
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+    NotFoundError:
+      description: Requested resource not found within the tenant scope
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+    ConflictError:
+      description: State machine conflict, slot unavailability, or idempotency payload mismatch
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+    ValidationError:
+      description: Schema validation error
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+    RateLimitError:
+      description: Too many OTP/verification attempts
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+    ServiceUnavailableError:
+      description: Downstream hospital system or database temporarily unavailable
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+
+  schemas:
+    # --- Shared Enums & Error Envelope ---
+    JourneyState:
+      type: string
+      enum:
+        - CALL_STARTED
+        - INTENT_IDENTIFIED
+        - IDENTIFICATION_REQUIRED
+        - VERIFICATION_PENDING
+        - VERIFIED
+        - REGISTRATION_IN_PROGRESS
+        - INTAKE_COMPLETED
+        - APPOINTMENT_SELECTION
+        - APPOINTMENT_CONFIRMED
+        - PREPARATION_PENDING
+        - PREPARATION_COMPLETED
+        - IN_HOSPITAL_COORDINATION
+        - FOLLOW_UP
+        - ESCALATION
+        - COMPLETED
+
+    CallStatus:
+      type: string
+      enum:
+        - ACTIVE
+        - ENDED
+        - TRANSFERRED
+        - DROPPED
+
+    VerificationMethod:
+      type: string
+      enum:
+        - SMS_OTP
+        - WHATSAPP_OTP
+        - EMAIL_OTP
+        - STAFF_ASSISTED
+
+    ConsultationType:
+      type: string
+      enum:
+        - IN_PERSON
+        - TELECONSULTATION
+        - DIAGNOSTIC_LAB
+
+    SafetyRiskLevel:
+      type: string
+      enum:
+        - NONE
+        - LOW
+        - MODERATE
+        - HIGH
+        - CRITICAL
+
+    EscalationStatus:
+      type: string
+      enum:
+        - OPEN
+        - CLAIMED
+        - RESOLVED
+        - CLOSED
+
+    ErrorDetail:
+      type: object
+      required: [code, message, request_id, timestamp]
+      properties:
+        code:
+          type: string
+          example: "SLOT_UNAVAILABLE"
+        message:
+          type: string
+          example: "The requested appointment slot is no longer available."
+        details:
+          type: object
+          additionalProperties: true
+        request_id:
+          type: string
+          format: uuid
+        timestamp:
+          type: string
+          format: date-time
+
+    ErrorResponse:
+      type: object
+      required: [error]
+      properties:
+        error:
+          $ref: "#/components/schemas/ErrorDetail"
+
+    HealthResponse:
+      type: object
+      required: [status, service, version, timestamp]
+      properties:
+        status:
+          type: string
+          enum: [ok, degraded]
+        service:
+          type: string
+          example: "anvaya-backend"
+        version:
+          type: string
+          example: "1.0.0"
+        timestamp:
+          type: string
+          format: date-time
+
+    # --- B. Hospitals & Branches ---
+    BranchSummary:
+      type: object
+      required: [branch_id, hospital_id, name, code, timezone, is_active]
+      properties:
+        branch_id:
+          type: string
+          format: uuid
+        hospital_id:
+          type: string
+          format: uuid
+        name:
+          type: string
+          example: "Bannerghatta Road Campus"
+        code:
+          type: string
+          example: "BLR-BGR"
+        address:
+          type: string
+        phone:
+          type: string
+        timezone:
+          type: string
+          example: "Asia/Kolkata"
+        supported_languages:
+          type: array
+          items:
+            type: string
+          example: ["en", "hi", "kn"]
+        is_active:
+          type: boolean
+
+    HospitalResolutionResponse:
+      type: object
+      required: [hospital_id, hospital_name, hospital_code, default_timezone, supported_languages]
+      properties:
+        hospital_id:
+          type: string
+          format: uuid
+        hospital_name:
+          type: string
+          example: "Anvaya Multispecialty Hospital"
+        hospital_code:
+          type: string
+          example: "anvaya-blr"
+        branch:
+          $ref: "#/components/schemas/BranchSummary"
+        default_timezone:
+          type: string
+          example: "Asia/Kolkata"
+        supported_languages:
+          type: array
+          items:
+            type: string
+          example: ["en", "hi", "kn", "ta"]
+        emergency_number:
+          type: string
+          example: "108"
+
+    BranchListResponse:
+      type: object
+      required: [hospital_id, branches]
+      properties:
+        hospital_id:
+          type: string
+          format: uuid
+        branches:
+          type: array
+          items:
+            $ref: "#/components/schemas/BranchSummary"
+
+    # --- A. Calls ---
+    StartCallRequest:
+      type: object
+      required: [external_call_sid, channel]
+      properties:
+        external_call_sid:
+          type: string
+          description: LiveKit room/SIP call identifier
+          example: "lk-room-982341"
+        channel:
+          type: string
+          enum: [PSTN, WEBRTC, WHATSAPP_VOICE]
+        caller_number:
+          type: string
+          description: Unverified caller line ID metadata ONLY (never treated as verification)
+          example: "+919876543210"
+        dialed_number:
+          type: string
+          example: "+918040001100"
+        language:
+          type: string
+          default: "en"
+          example: "en"
+
+    CallSessionResponse:
+      type: object
+      required: [call_id, hospital_id, status, journey_id, journey_state, is_patient_verified, started_at]
+      properties:
+        call_id:
+          type: string
+          format: uuid
+        hospital_id:
+          type: string
+          format: uuid
+        branch_id:
+          type: string
+          format: uuid
+          nullable: true
+        external_call_sid:
+          type: string
+        status:
+          $ref: "#/components/schemas/CallStatus"
+        journey_id:
+          type: string
+          format: uuid
+        journey_state:
+          $ref: "#/components/schemas/JourneyState"
+        is_patient_verified:
+          type: boolean
+          description: Always false at call start regardless of caller_number
+        verified_patient_id:
+          type: string
+          format: uuid
+          nullable: true
+        language:
+          type: string
+        started_at:
+          type: string
+          format: date-time
+        ended_at:
+          type: string
+          format: date-time
+          nullable: true
+
+    EndCallRequest:
+      type: object
+      required: [end_reason]
+      properties:
+        end_reason:
+          type: string
+          enum: [COMPLETED, CALLER_HANGUP, CALL_DROPPED, TRANSFERRED_TO_HUMAN, SYSTEM_TIMEOUT]
+        duration_seconds:
+          type: integer
+          minimum: 0
+        summary_note:
+          type: string
+          maxLength: 1000
+
+    # --- C & D. Patients & Verification ---
+    PatientLookupRequest:
+      type: object
+      required: [call_id]
+      properties:
+        call_id:
+          type: string
+          format: uuid
+        phone_number:
+          type: string
+          example: "+919876543210"
+        mrn:
+          type: string
+          description: Hospital Medical Record Number
+          example: "MRN-2026-00412"
+        email:
+          type: string
+          format: email
+
+    PatientLookupResponse:
+      type: object
+      required: [match_found, available_methods]
+      properties:
+        match_found:
+          type: boolean
+        candidate_ref:
+          type: string
+          nullable: true
+          description: Opaque short-lived reference ID for starting verification (never a patient_id or PHI)
+        masked_contact_hint:
+          type: string
+          nullable: true
+          example: "+91******3210"
+        available_methods:
+          type: array
+          items:
+            $ref: "#/components/schemas/VerificationMethod"
+
+    StartVerificationRequest:
+      type: object
+      required: [call_id, candidate_ref, method]
+      properties:
+        call_id:
+          type: string
+          format: uuid
+        candidate_ref:
+          type: string
+        method:
+          $ref: "#/components/schemas/VerificationMethod"
+
+    StartVerificationResponse:
+      type: object
+      required: [verification_id, method, status, expires_at, attempts_remaining]
+      properties:
+        verification_id:
+          type: string
+          format: uuid
+        method:
+          $ref: "#/components/schemas/VerificationMethod"
+        status:
+          type: string
+          enum: [CHALLENGE_SENT, AWAITING_INPUT]
+        masked_destination:
+          type: string
+          nullable: true
+          example: "+91******3210"
+        expires_at:
+          type: string
+          format: date-time
+        attempts_remaining:
+          type: integer
+
+    VerifyChallengeRequest:
+      type: object
+      required: [call_id, verification_id, otp_code]
+      properties:
+        call_id:
+          type: string
+          format: uuid
+        verification_id:
+          type: string
+          format: uuid
+        otp_code:
+          type: string
+          minLength: 4
+          maxLength: 8
+          example: "482910"
+
+    VerifyChallengeResponse:
+      type: object
+      required: [verified, patient_id, journey_id, journey_state, verification_token, expires_at]
+      properties:
+        verified:
+          type: boolean
+        patient_id:
+          type: string
+          format: uuid
+        journey_id:
+          type: string
+          format: uuid
+        journey_state:
+          $ref: "#/components/schemas/JourneyState"
+        resumed_existing_journey:
+          type: boolean
+        verification_token:
+          type: string
+        expires_at:
+          type: string
+          format: date-time
+
+    PatientProfile:
+      type: object
+      required: [patient_id, hospital_id, mrn, full_name, phone_number, preferred_language]
+      properties:
+        patient_id:
+          type: string
+          format: uuid
+        hospital_id:
+          type: string
+          format: uuid
+        mrn:
+          type: string
+        full_name:
+          type: string
+        date_of_birth:
+          type: string
+          format: date
+        gender:
+          type: string
+          enum: [FEMALE, MALE, OTHER, UNDISCLOSED]
+        phone_number:
+          type: string
+        email:
+          type: string
+          format: email
+          nullable: true
+        preferred_language:
+          type: string
+
+    RegisterPatientRequest:
+      type: object
+      required: [call_id, full_name, date_of_birth, gender, phone_number, consent_recorded]
+      properties:
+        call_id:
+          type: string
+          format: uuid
+        full_name:
+          type: string
+          minLength: 2
+          maxLength: 160
+        date_of_birth:
+          type: string
+          format: date
+        gender:
+          type: string
+          enum: [FEMALE, MALE, OTHER, UNDISCLOSED]
+        phone_number:
+          type: string
+        email:
+          type: string
+          format: email
+        preferred_language:
+          type: string
+          default: "en"
+        consent_recorded:
+          type: boolean
+          description: Must be true confirming caller consented to registration
+
+    RegisterPatientResponse:
+      type: object
+      required: [patient, journey_id, journey_state, verification_token]
+      properties:
+        patient:
+          $ref: "#/components/schemas/PatientProfile"
+        journey_id:
+          type: string
+          format: uuid
+        journey_state:
+          $ref: "#/components/schemas/JourneyState"
+        verification_token:
+          type: string
+
+    # --- E. Patient Journey ---
+    JourneyResponse:
+      type: object
+      required: [journey_id, hospital_id, current_state, allowed_next_states, updated_at]
+      properties:
+        journey_id:
+          type: string
+          format: uuid
+        hospital_id:
+          type: string
+          format: uuid
+        branch_id:
+          type: string
+          format: uuid
+          nullable: true
+        patient_id:
+          type: string
+          format: uuid
+          nullable: true
+          description: Redacted (null) until session is verified
+        active_call_id:
+          type: string
+          format: uuid
+          nullable: true
+        current_state:
+          $ref: "#/components/schemas/JourneyState"
+        previous_state:
+          $ref: "#/components/schemas/JourneyState"
+          nullable: true
+        intent:
+          type: string
+          nullable: true
+          example: "BOOK_APPOINTMENT"
+        allowed_next_states:
+          type: array
+          items:
+            $ref: "#/components/schemas/JourneyState"
+        checkpoint:
+          type: object
+          additionalProperties: true
+          description: Safe, non-PHI operational checkpoint (PHI omitted unless verified)
+        updated_at:
+          type: string
+          format: date-time
+
+    JourneyTransitionRequest:
+      type: object
+      required: [call_id, target_state]
+      properties:
+        call_id:
+          type: string
+          format: uuid
+        target_state:
+          $ref: "#/components/schemas/JourneyState"
+        intent:
+          type: string
+          nullable: true
+        reason:
+          type: string
+          maxLength: 500
+        metadata:
+          type: object
+          additionalProperties: true
+
+    JourneyTransitionRecord:
+      type: object
+      required: [transition_id, from_state, to_state, actor_type, occurred_at]
+      properties:
+        transition_id:
+          type: string
+          format: uuid
+        call_id:
+          type: string
+          format: uuid
+          nullable: true
+        from_state:
+          $ref: "#/components/schemas/JourneyState"
+          nullable: true
+        to_state:
+          $ref: "#/components/schemas/JourneyState"
+        actor_type:
+          type: string
+          enum: [VOICE_AGENT, SUPERVISOR, SYSTEM]
+        reason:
+          type: string
+          nullable: true
+        occurred_at:
+          type: string
+          format: date-time
+
+    JourneyHistoryResponse:
+      type: object
+      required: [journey_id, transitions]
+      properties:
+        journey_id:
+          type: string
+          format: uuid
+        transitions:
+          type: array
+          items:
+            $ref: "#/components/schemas/JourneyTransitionRecord"
+
+    # --- F. Discovery ---
+    DepartmentSummary:
+      type: object
+      required: [department_id, hospital_id, name, code]
+      properties:
+        department_id:
+          type: string
+          format: uuid
+        hospital_id:
+          type: string
+          format: uuid
+        branch_id:
+          type: string
+          format: uuid
+          nullable: true
+        name:
+          type: string
+          example: "Cardiology"
+        code:
+          type: string
+          example: "CARD"
+        description:
+          type: string
+        floor_location:
+          type: string
+
+    DepartmentListResponse:
+      type: object
+      required: [hospital_id, departments]
+      properties:
+        hospital_id:
+          type: string
+          format: uuid
+        departments:
+          type: array
+          items:
+            $ref: "#/components/schemas/DepartmentSummary"
+
+    DoctorSummary:
+      type: object
+      required: [doctor_id, hospital_id, full_name, department_id, department_name, accepting_new_patients]
+      properties:
+        doctor_id:
+          type: string
+          format: uuid
+        hospital_id:
+          type: string
+          format: uuid
+        branch_id:
+          type: string
+          format: uuid
+        full_name:
+          type: string
+          example: "Dr. Meenakshi Rao"
+        department_id:
+          type: string
+          format: uuid
+        department_name:
+          type: string
+        specialty:
+          type: string
+        qualifications:
+          type: string
+        languages:
+          type: array
+          items:
+            type: string
+        consultation_fee:
+          type: number
+          format: double
+        currency:
+          type: string
+          example: "INR"
+        accepting_new_patients:
+          type: boolean
+
+    DoctorListResponse:
+      type: object
+      required: [hospital_id, doctors]
+      properties:
+        hospital_id:
+          type: string
+          format: uuid
+        doctors:
+          type: array
+          items:
+            $ref: "#/components/schemas/DoctorSummary"
+
+    # --- G, H, I, J. Appointments ---
+    SlotSummary:
+      type: object
+      required: [slot_id, doctor_id, doctor_name, department_id, branch_id, start_time, end_time, consultation_type, available]
+      properties:
+        slot_id:
+          type: string
+          format: uuid
+        doctor_id:
+          type: string
+          format: uuid
+        doctor_name:
+          type: string
+        department_id:
+          type: string
+          format: uuid
+        branch_id:
+          type: string
+          format: uuid
+        start_time:
+          type: string
+          format: date-time
+        end_time:
+          type: string
+          format: date-time
+        local_date:
+          type: string
+          format: date
+        local_start_time:
+          type: string
+          example: "10:30"
+        consultation_type:
+          $ref: "#/components/schemas/ConsultationType"
+        available:
+          type: boolean
+
+    AvailabilityResponse:
+      type: object
+      required: [hospital_id, branch_id, timezone, slots]
+      properties:
+        hospital_id:
+          type: string
+          format: uuid
+        branch_id:
+          type: string
+          format: uuid
+        timezone:
+          type: string
+        slots:
+          type: array
+          items:
+            $ref: "#/components/schemas/SlotSummary"
+
+    BookAppointmentRequest:
+      type: object
+      required: [call_id, journey_id, patient_id, slot_id, consultation_type, explicit_confirmation]
+      properties:
+        call_id:
+          type: string
+          format: uuid
+        journey_id:
+          type: string
+          format: uuid
+        patient_id:
+          type: string
+          format: uuid
+        slot_id:
+          type: string
+          format: uuid
+        consultation_type:
+          $ref: "#/components/schemas/ConsultationType"
+        visit_reason:
+          type: string
+          maxLength: 500
+        explicit_confirmation:
+          type: boolean
+          description: Must be true; backend rejects false with 422 CONFIRMATION_REQUIRED
+        confirmation_timestamp:
+          type: string
+          format: date-time
+
+    RescheduleAppointmentRequest:
+      type: object
+      required: [call_id, journey_id, new_slot_id, explicit_confirmation]
+      properties:
+        call_id:
+          type: string
+          format: uuid
+        journey_id:
+          type: string
+          format: uuid
+        new_slot_id:
+          type: string
+          format: uuid
+        reason:
+          type: string
+          maxLength: 500
+        explicit_confirmation:
+          type: boolean
+
+    CancelAppointmentRequest:
+      type: object
+      required: [call_id, journey_id, explicit_confirmation, reason]
+      properties:
+        call_id:
+          type: string
+          format: uuid
+        journey_id:
+          type: string
+          format: uuid
+        explicit_confirmation:
+          type: boolean
+        reason:
+          type: string
+          minLength: 2
+          maxLength: 500
+
+    AppointmentResponse:
+      type: object
+      required: [appointment_id, booking_reference, hospital_id, branch_id, patient_id, doctor_id, doctor_name, department_name, slot_id, start_time, end_time, status, journey_state]
+      properties:
+        appointment_id:
+          type: string
+          format: uuid
+        booking_reference:
+          type: string
+          example: "ANV-2026-88421"
+        hospital_id:
+          type: string
+          format: uuid
+        branch_id:
+          type: string
+          format: uuid
+        patient_id:
+          type: string
+          format: uuid
+        doctor_id:
+          type: string
+          format: uuid
+        doctor_name:
+          type: string
+        department_name:
+          type: string
+        slot_id:
+          type: string
+          format: uuid
+        start_time:
+          type: string
+          format: date-time
+        end_time:
+          type: string
+          format: date-time
+        consultation_type:
+          $ref: "#/components/schemas/ConsultationType"
+        status:
+          type: string
+          enum: [CONFIRMED, RESCHEDULED, CANCELLED, CHECKED_IN, COMPLETED]
+        preparation_required:
+          type: boolean
+        preparation_instructions:
+          type: array
+          items:
+            type: string
+        journey_state:
+          $ref: "#/components/schemas/JourneyState"
+
+    AppointmentListResponse:
+      type: object
+      required: [hospital_id, patient_id, appointments]
+      properties:
+        hospital_id:
+          type: string
+          format: uuid
+        patient_id:
+          type: string
+          format: uuid
+        appointments:
+          type: array
+          items:
+            $ref: "#/components/schemas/AppointmentResponse"
+
+    # --- K. Approved Knowledge ---
+    KnowledgeQueryRequest:
+      type: object
+      required: [query]
+      properties:
+        query:
+          type: string
+          minLength: 2
+          maxLength: 500
+          example: "What are ICU visiting hours and fasting rules for lipid profile?"
+        category:
+          type: string
+          enum: [GENERAL, VISITING_HOURS, PREPARATION, INSURANCE, DIRECTIONS, BILLING_POLICY]
+        language:
+          type: string
+          default: "en"
+        top_k:
+          type: integer
+          minimum: 1
+          maximum: 5
+          default: 3
+
+    KnowledgeSnippet:
+      type: object
+      required: [document_id, title, category, content, confidence, last_verified_at]
+      properties:
+        document_id:
+          type: string
+          format: uuid
+        title:
+          type: string
+        category:
+          type: string
+        content:
+          type: string
+        confidence:
+          type: number
+          format: double
+          minimum: 0
+          maximum: 1
+        last_verified_at:
+          type: string
+          format: date-time
+
+    KnowledgeQueryResponse:
+      type: object
+      required: [found, answer_policy, snippets]
+      properties:
+        found:
+          type: boolean
+        answer_policy:
+          type: string
+          enum: [USE_ONLY_APPROVED_SNIPPETS, DO_NOT_FABRICATE]
+        snippets:
+          type: array
+          items:
+            $ref: "#/components/schemas/KnowledgeSnippet"
+        fallback_message:
+          type: string
+          nullable: true
+          example: "No approved hospital policy found for this query; offer human desk transfer."
+
+    # --- L. Safety Evaluation ---
+    SafetyEvaluateRequest:
+      type: object
+      required: [call_id, utterance_text]
+      properties:
+        call_id:
+          type: string
+          format: uuid
+        journey_id:
+          type: string
+          format: uuid
+          nullable: true
+        utterance_text:
+          type: string
+          minLength: 1
+          maxLength: 4000
+        language:
+          type: string
+          default: "en"
+        signals:
+          type: object
+          properties:
+            failed_verification_attempts:
+              type: integer
+              minimum: 0
+            caller_requested_human:
+              type: boolean
+            distress_detected:
+              type: boolean
+
+    SafetyTriggeredRule:
+      type: object
+      required: [rule_id, category, severity, matched_signal]
+      properties:
+        rule_id:
+          type: string
+          example: "RED_FLAG_CHEST_PAIN"
+        category:
+          type: string
+          enum: [CARDIAC, NEUROLOGICAL, RESPIRATORY, TRAUMA_BLEEDING, SELF_HARM, PEDIATRIC_URGENT, ANAPHYLAXIS, VERIFICATION_LOCKOUT, EXPLICIT_HUMAN_REQUEST]
+        severity:
+          $ref: "#/components/schemas/SafetyRiskLevel"
+        matched_signal:
+          type: string
+
+    SafetyEvaluateResponse:
+      type: object
+      required: [evaluation_id, risk_level, requires_escalation, recommended_action, triggered_rules, safe_response_guidance, evaluated_by]
+      properties:
+        evaluation_id:
+          type: string
+          format: uuid
+        risk_level:
+          $ref: "#/components/schemas/SafetyRiskLevel"
+        requires_escalation:
+          type: boolean
+        recommended_action:
+          type: string
+          enum: [CONTINUE, RECOMMEND_URGENT_CARE, IMMEDIATE_ESCALATION]
+        triggered_rules:
+          type: array
+          items:
+            $ref: "#/components/schemas/SafetyTriggeredRule"
+        safe_response_guidance:
+          type: string
+          description: Deterministic non-diagnostic guidance string for the voice agent
+        evaluated_by:
+          type: string
+          enum: [DETERMINISTIC_RULES_ENGINE]
+
+    # --- M. Escalations ---
+    CreateEscalationRequest:
+      type: object
+      required: [call_id, journey_id, is_patient_verified, reason_code, severity, summary, recommended_next_action]
+      properties:
+        call_id:
+          type: string
+          format: uuid
+        journey_id:
+          type: string
+          format: uuid
+        patient_id:
+          type: string
+          format: uuid
+          nullable: true
+        is_patient_verified:
+          type: boolean
+          description: Explicit verification status at time of escalation
+        reason_code:
+          type: string
+          enum: [CLINICAL_RED_FLAG, CALLER_DISTRESS, EXPLICIT_HUMAN_REQUEST, VERIFICATION_FAILED, SYSTEM_UNAVAILABLE, COMPLEX_POLICY_EXCEPTION]
+        severity:
+          $ref: "#/components/schemas/SafetyRiskLevel"
+        safety_evaluation_id:
+          type: string
+          format: uuid
+          nullable: true
+        summary:
+          type: string
+          minLength: 5
+          maxLength: 2000
+        transcript_excerpt:
+          type: string
+          maxLength: 4000
+        recommended_next_action:
+          type: string
+          maxLength: 500
+        language:
+          type: string
+          default: "en"
+
+    EscalationResponse:
+      type: object
+      required: [escalation_id, hospital_id, call_id, journey_id, is_patient_verified, status, reason_code, severity, summary, recommended_next_action, created_at]
+      properties:
+        escalation_id:
+          type: string
+          format: uuid
+        hospital_id:
+          type: string
+          format: uuid
+        branch_id:
+          type: string
+          format: uuid
+          nullable: true
+        call_id:
+          type: string
+          format: uuid
+        journey_id:
+          type: string
+          format: uuid
+        patient_id:
+          type: string
+          format: uuid
+          nullable: true
+        is_patient_verified:
+          type: boolean
+        status:
+          $ref: "#/components/schemas/EscalationStatus"
+        reason_code:
+          type: string
+        severity:
+          $ref: "#/components/schemas/SafetyRiskLevel"
+        summary:
+          type: string
+        transcript_excerpt:
+          type: string
+          nullable: true
+        recommended_next_action:
+          type: string
+        assigned_staff_id:
+          type: string
+          nullable: true
+        resolution_notes:
+          type: string
+          nullable: true
+        created_at:
+          type: string
+          format: date-time
+        resolved_at:
+          type: string
+          format: date-time
+          nullable: true
+
+    ResolveEscalationRequest:
+      type: object
+      required: [action, staff_id]
+      properties:
+        action:
+          type: string
+          enum: [CLAIM, RESOLVE, CLOSE]
+        staff_id:
+          type: string
+          minLength: 2
+          maxLength: 100
+        resolution_notes:
+          type: string
+          maxLength: 2000
+        resume_journey_state:
+          type: string
+          nullable: true
+          enum: [VERIFIED, APPOINTMENT_SELECTION, IN_HOSPITAL_COORDINATION, COMPLETED]
+
+    # --- N, O, P. Operations (Queue, Billing, Reports) ---
+    DepartmentQueueItem:
+      type: object
+      required: [department_id, department_name, current_token, waiting_count, estimated_wait_minutes]
+      properties:
+        department_id:
+          type: string
+          format: uuid
+        department_name:
+          type: string
+        doctor_id:
+          type: string
+          format: uuid
+          nullable: true
+        doctor_name:
+          type: string
+          nullable: true
+        current_token:
+          type: string
+          example: "CARD-014"
+        waiting_count:
+          type: integer
+        estimated_wait_minutes:
+          type: integer
+        patient_token:
+          type: string
+          nullable: true
+          description: Included ONLY when verified patient_id is provided
+        patients_ahead_of_caller:
+          type: integer
+          nullable: true
+
+    QueueStatusResponse:
+      type: object
+      required: [hospital_id, branch_id, updated_at, queues]
+      properties:
+        hospital_id:
+          type: string
+          format: uuid
+        branch_id:
+          type: string
+          format: uuid
+        updated_at:
+          type: string
+          format: date-time
+        queues:
+          type: array
+          items:
+            $ref: "#/components/schemas/DepartmentQueueItem"
+
+    InvoiceSummary:
+      type: object
+      required: [invoice_id, invoice_number, total_amount, amount_due, currency, payment_status, issued_at]
+      properties:
+        invoice_id:
+          type: string
+          format: uuid
+        invoice_number:
+          type: string
+          example: "INV-2026-5501"
+        description:
+          type: string
+        total_amount:
+          type: number
+          format: double
+        amount_paid:
+          type: number
+          format: double
+        amount_due:
+          type: number
+          format: double
+        currency:
+          type: string
+          example: "INR"
+        payment_status:
+          type: string
+          enum: [PAID, PARTIAL, PENDING, INSURANCE_PROCESSING]
+        issued_at:
+          type: string
+          format: date-time
+
+    BillingStatusResponse:
+      type: object
+      required: [hospital_id, patient_id, total_outstanding, currency, invoices]
+      properties:
+        hospital_id:
+          type: string
+          format: uuid
+        patient_id:
+          type: string
+          format: uuid
+        total_outstanding:
+          type: number
+          format: double
+        currency:
+          type: string
+        invoices:
+          type: array
+          items:
+            $ref: "#/components/schemas/InvoiceSummary"
+
+    ReportStatusItem:
+      type: object
+      required: [order_id, test_name, category, status, ordered_at]
+      properties:
+        order_id:
+          type: string
+          format: uuid
+        test_name:
+          type: string
+          example: "Lipid Profile"
+        category:
+          type: string
+          enum: [PATHOLOGY, RADIOLOGY, CARDIOLOGY_DIAGNOSTIC]
+        status:
+          type: string
+          enum: [SAMPLE_COLLECTED, PROCESSING, READY_FOR_PICKUP, RELEASED_TO_PORTAL]
+        expected_ready_at:
+          type: string
+          format: date-time
+          nullable: true
+        pickup_location:
+          type: string
+          nullable: true
+        ordered_at:
+          type: string
+          format: date-time
+
+    ReportStatusResponse:
+      type: object
+      required: [hospital_id, patient_id, disclaimer, reports]
+      properties:
+        hospital_id:
+          type: string
+          format: uuid
+        patient_id:
+          type: string
+          format: uuid
+        disclaimer:
+          type: string
+          example: "Report readiness status only. Clinical interpretation must be provided by a physician."
+        reports:
+          type: array
+          items:
+            $ref: "#/components/schemas/ReportStatusItem"
+
+    # --- Q. Notifications ---
+    NotificationRequest:
+      type: object
+      required: [patient_id, channel, template_code]
+      properties:
+        patient_id:
+          type: string
+          format: uuid
+        call_id:
+          type: string
+          format: uuid
+          nullable: true
+        journey_id:
+          type: string
+          format: uuid
+          nullable: true
+        channel:
+          type: string
+          enum: [SMS, WHATSAPP, EMAIL]
+        template_code:
+          type: string
+          enum: [APPOINTMENT_CONFIRMED, APPOINTMENT_RESCHEDULED, APPOINTMENT_CANCELLED, PREP_REMINDER, ESCALATION_CALLBACK, QUEUE_ALERT]
+        template_variables:
+          type: object
+          additionalProperties:
+            type: string
+        language:
+          type: string
+          default: "en"
+
+    NotificationResponse:
+      type: object
+      required: [notification_id, hospital_id, patient_id, channel, status, created_at]
+      properties:
+        notification_id:
+          type: string
+          format: uuid
+        hospital_id:
+          type: string
+          format: uuid
+        patient_id:
+          type: string
+          format: uuid
+        channel:
+          type: string
+          enum: [SMS, WHATSAPP, EMAIL]
+        status:
+          type: string
+          enum: [QUEUED, SENT, DELIVERED, FAILED]
+        created_at:
+          type: string
+          format: date-time
+
+    # --- R & S. Dashboard & Audit ---
+    DashboardOverviewResponse:
+      type: object
+      required: [hospital_id, active_calls_count, open_escalations_count, critical_escalations_count, journeys_by_state, appointments_booked_today, generated_at]
+      properties:
+        hospital_id:
+          type: string
+          format: uuid
+        branch_id:
+          type: string
+          format: uuid
+          nullable: true
+        active_calls_count:
+          type: integer
+        open_escalations_count:
+          type: integer
+        critical_escalations_count:
+          type: integer
+        journeys_by_state:
+          type: object
+          additionalProperties:
+            type: integer
+        appointments_booked_today:
+          type: integer
+        generated_at:
+          type: string
+          format: date-time
+
+    DashboardCallItem:
+      type: object
+      required: [call_id, status, journey_id, journey_state, is_patient_verified, has_open_escalation, started_at]
+      properties:
+        call_id:
+          type: string
+          format: uuid
+        branch_id:
+          type: string
+          format: uuid
+          nullable: true
+        status:
+          $ref: "#/components/schemas/CallStatus"
+        journey_id:
+          type: string
+          format: uuid
+        journey_state:
+          $ref: "#/components/schemas/JourneyState"
+        intent:
+          type: string
+          nullable: true
+        is_patient_verified:
+          type: boolean
+        language:
+          type: string
+        has_open_escalation:
+          type: boolean
+        started_at:
+          type: string
+          format: date-time
+        ended_at:
+          type: string
+          format: date-time
+          nullable: true
+
+    DashboardCallsResponse:
+      type: object
+      required: [total, limit, offset, items]
+      properties:
+        total:
+          type: integer
+        limit:
+          type: integer
+        offset:
+          type: integer
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/DashboardCallItem"
+
+    DashboardEscalationsResponse:
+      type: object
+      required: [total, limit, offset, items]
+      properties:
+        total:
+          type: integer
+        limit:
+          type: integer
+        offset:
+          type: integer
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/EscalationResponse"
+
+    AuditLogEntry:
+      type: object
+      required: [audit_id, hospital_id, actor_type, actor_id, action, resource_type, resource_id, occurred_at]
+      properties:
+        audit_id:
+          type: string
+          format: uuid
+        hospital_id:
+          type: string
+          format: uuid
+        call_id:
+          type: string
+          format: uuid
+          nullable: true
+        actor_type:
+          type: string
+          enum: [VOICE_AGENT, SUPERVISOR, SYSTEM]
+        actor_id:
+          type: string
+        action:
+          type: string
+          example: "APPOINTMENT_BOOKED"
+        resource_type:
+          type: string
+          example: "appointment"
+        resource_id:
+          type: string
+        metadata:
+          type: object
+          additionalProperties: true
+        occurred_at:
+          type: string
+          format: date-time
+
+    AuditLogListResponse:
+      type: object
+      required: [total, limit, offset, items]
+      properties:
+        total:
+          type: integer
+        limit:
+          type: integer
+        offset:
+          type: integer
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/AuditLogEntry"
+
+    RealtimeEventType:
+      type: string
+      enum:
+        - call.started
+        - call.ended
+        - journey.transitioned
+        - safety.flagged
+        - escalation.created
+        - escalation.resolved
+        - appointment.booked
+        - appointment.rescheduled
+        - appointment.cancelled
+        - queue.updated
+
+    RealtimeEvent:
+      type: object
+      required: [event_id, event_type, hospital_id, occurred_at, payload]
+      properties:
+        event_id:
+          type: string
+          example: "evt_01JXYZ9988"
+        event_type:
+          $ref: "#/components/schemas/RealtimeEventType"
+        hospital_id:
+          type: string
+          format: uuid
+        branch_id:
+          type: string
+          format: uuid
+          nullable: true
+        occurred_at:
+          type: string
+          format: date-time
+        payload:
+          type: object
+          additionalProperties: true
