@@ -124,7 +124,7 @@ async def lookup_patient_candidate(
     """Lookup candidate existence within hospital scope returning ZERO PHI."""
     if not any([payload.phone_number, payload.mrn, payload.email]):
         raise AppError(
-            status.HTTP_422_UNPROCESSABLE_ENTITY,
+            status.HTTP_422_UNPROCESSABLE_CONTENT,
             "VALIDATION_ERROR",
             "Provide at least one lookup key: phone_number, mrn, or email.",
         )
@@ -582,7 +582,7 @@ async def register_patient(
 
     if not payload.consent_recorded:
         raise AppError(
-            status.HTTP_422_UNPROCESSABLE_ENTITY,
+            status.HTTP_422_UNPROCESSABLE_CONTENT,
             "CONSENT_REQUIRED",
             "Patient registration requires explicit consent_recorded: true.",
         )

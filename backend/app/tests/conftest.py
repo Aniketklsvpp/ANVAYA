@@ -10,6 +10,7 @@ from httpx import ASGITransport, AsyncClient
 from openapi_schema_validator import OAS30Validator
 import pytest
 import pytest_asyncio
+from sqlalchemy import event
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 import yaml
 
@@ -67,6 +68,12 @@ def test_settings() -> Settings:
 async def db_engine(tmp_path: Path):
     test_db_url = os.getenv("TEST_DATABASE_URL") or f"sqlite+aiosqlite:///{tmp_path / 'test_anvaya.db'}"
     engine = create_async_engine(test_db_url, future=True)
+    if test_db_url.startswith("sqlite"):
+        @event.listens_for(engine.sync_engine, "connect")
+        def _enable_sqlite_fk(dbapi_conn, _conn_record):
+            cursor = dbapi_conn.cursor()
+            cursor.execute("PRAGMA foreign_keys=ON")
+            cursor.close()
     async with engine.begin() as conn:
         await conn.run_sync(Base.metadata.drop_all)
         await conn.run_sync(Base.metadata.create_all)

@@ -210,16 +210,63 @@ def test_openapi_route_parity_36_of_36(client):
 
 
 @pytest.mark.asyncio
-async def test_postgres_jsonb_and_tables_when_configured():
+async def test_postgres_jsonb_and_tables_when_configured(db_engine, seeded_data):
     pg_url = os.getenv("TEST_DATABASE_URL", "")
     if not pg_url.startswith("postgresql"):
         pytest.skip("TEST_DATABASE_URL is not configured for PostgreSQL; covered in GitHub Actions PostgreSQL 16 CI.")
 
-    eng = create_async_engine(pg_url)
-    async with eng.connect() as conn:
+    from sqlalchemy.exc import IntegrityError
+    from app.models.events import RealtimeEventRecord
+    from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+
+    async with db_engine.connect() as conn:
         tables = (
             await conn.execute(text("SELECT tablename FROM pg_tables WHERE schemaname = 'public'"))
         ).scalars().all()
+        assert len(tables) >= 28
         assert "realtime_events" in tables
         assert "appointments" in tables
-    await eng.dispose()
+
+        # Verify JSONB column type on realtime_events.payload
+        col_type = (
+            await conn.execute(
+                text(
+                    "SELECT data_type FROM information_schema.columns "
+                    "WHERE table_name = 'realtime_events' AND column_name = 'payload'"
+                )
+            )
+        ).scalar_one()
+        assert col_type == "jsonb"
+
+    # Verify PostgreSQL JSONB containment (@>) & FK enforcement
+    pg_session_factory = async_sessionmaker(bind=db_engine, class_=AsyncSession, expire_on_commit=False)
+    async with pg_session_factory() as session:
+        evt = RealtimeEventRecord(
+            event_id=f"evt_pg_{uuid4().hex[:10]}",
+            event_type="queue.updated",
+            hospital_id=HOSPITAL_ID,
+            branch_id=BRANCH_BGR_ID,
+            payload={"source": "pg_jsonb_test", "waiting": 3},
+        )
+        session.add(evt)
+        await session.commit()
+
+        matched = (
+            await session.execute(
+                text("SELECT event_id FROM realtime_events WHERE payload @> '{\"source\": \"pg_jsonb_test\"}'::jsonb")
+            )
+        ).scalar_one()
+        assert matched == evt.event_id
+
+    async with pg_session_factory() as bad_session:
+        bad_session.add(
+            RealtimeEventRecord(
+                event_id=f"evt_bad_{uuid4().hex[:10]}",
+                event_type="queue.updated",
+                hospital_id=uuid4(),  # non-existent hospital FK
+                payload={},
+            )
+        )
+        with pytest.raises(IntegrityError):
+            await bad_session.commit()
+        await bad_session.rollback()

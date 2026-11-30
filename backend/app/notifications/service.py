@@ -93,7 +93,7 @@ async def send_notification(
     if payload.channel == NotificationChannel.EMAIL:
         if not patient.email:
             raise AppError(
-                status.HTTP_422_UNPROCESSABLE_ENTITY,
+                status.HTTP_422_UNPROCESSABLE_CONTENT,
                 "DESTINATION_UNAVAILABLE",
                 "Patient has no email address on file.",
             )

@@ -60,7 +60,7 @@ async def http_exception_handler(_: Request, exc: HTTPException) -> JSONResponse
         status.HTTP_403_FORBIDDEN: "FORBIDDEN",
         status.HTTP_404_NOT_FOUND: "RESOURCE_NOT_FOUND",
         status.HTTP_409_CONFLICT: "CONFLICT",
-        status.HTTP_422_UNPROCESSABLE_ENTITY: "VALIDATION_ERROR",
+        status.HTTP_422_UNPROCESSABLE_CONTENT: "VALIDATION_ERROR",
         status.HTTP_429_TOO_MANY_REQUESTS: "RATE_LIMITED",
         status.HTTP_503_SERVICE_UNAVAILABLE: "SERVICE_UNAVAILABLE",
     }
@@ -83,7 +83,7 @@ async def validation_exception_handler(_: Request, exc: RequestValidationError) 
     status_code = (
         status.HTTP_400_BAD_REQUEST
         if missing_headers and len(missing_headers) == len(errors)
-        else status.HTTP_422_UNPROCESSABLE_ENTITY
+        else status.HTTP_422_UNPROCESSABLE_CONTENT
     )
     code = "BAD_REQUEST" if status_code == status.HTTP_400_BAD_REQUEST else "VALIDATION_ERROR"
     return JSONResponse(

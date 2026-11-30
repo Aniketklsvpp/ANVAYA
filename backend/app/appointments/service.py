@@ -203,7 +203,7 @@ async def get_availability(
 ) -> AvailabilityResponse:
     if date_from > date_to:
         raise AppError(
-            status.HTTP_422_UNPROCESSABLE_ENTITY,
+            status.HTTP_422_UNPROCESSABLE_CONTENT,
             "VALIDATION_ERROR",
             "date_from must be on or before date_to.",
         )
@@ -374,7 +374,7 @@ async def _lock_and_claim_slot(
     )
     if branch_id is not None:
         stmt = stmt.where(AppointmentSlot.branch_id == branch_id)
-    if db.bind is not None and db.bind.dialect.name == "postgresql":
+    if db.get_bind().dialect.name == "postgresql":
         stmt = stmt.with_for_update()
 
     slot = (await db.execute(stmt)).scalar_one_or_none()
@@ -449,7 +449,7 @@ async def book_appointment(
 
     if not payload.explicit_confirmation:
         raise AppError(
-            status.HTTP_422_UNPROCESSABLE_ENTITY,
+            status.HTTP_422_UNPROCESSABLE_CONTENT,
             "CONFIRMATION_REQUIRED",
             "Appointment booking requires explicit_confirmation: true.",
         )
@@ -654,7 +654,7 @@ async def reschedule_appointment(
 
     if not payload.explicit_confirmation:
         raise AppError(
-            status.HTTP_422_UNPROCESSABLE_ENTITY,
+            status.HTTP_422_UNPROCESSABLE_CONTENT,
             "CONFIRMATION_REQUIRED",
             "Appointment rescheduling requires explicit_confirmation: true.",
         )
@@ -840,7 +840,7 @@ async def cancel_appointment(
 
     if not payload.explicit_confirmation:
         raise AppError(
-            status.HTTP_422_UNPROCESSABLE_ENTITY,
+            status.HTTP_422_UNPROCESSABLE_CONTENT,
             "CONFIRMATION_REQUIRED",
             "Appointment cancellation requires explicit_confirmation: true.",
         )
