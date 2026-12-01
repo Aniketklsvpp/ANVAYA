@@ -6,12 +6,42 @@
 
 ---
 
-## 1. Software Prerequisites (Windows 10/11)
+## 1. Software Prerequisites & Fresh-Clone Setup (Windows 10/11)
 
-- **Python:** 3.12 (`C:\ANVAYA\backend\.venv` and `C:\ANVAYA\voice_agent\.venv`)
-- **Node.js & npm:** Node 24+ (for Vite 6 / Vitest / native WebSocket headless Chromium E2E)
+- **Python:** 3.12 (`py -3.12` -> `C:\ANVAYA\backend\.venv` and `C:\ANVAYA\voice_agent\.venv`)
+- **Node.js & npm:** Node 24+ (for Vite 6 / Vitest / headless Chromium E2E)
 - **Docker Desktop & Compose v5+:** Runs PostgreSQL `16.16` via [`docker-compose.yml`](../docker-compose.yml)
 - **Browser (optional UI E2E):** Google Chrome (`chrome.exe`) or Microsoft Edge (`msedge.exe`)
+
+```powershell
+# 1. Clone and check out integration/full-stack
+git clone https://github.com/Aniketklsvpp/ANVAYA.git
+cd ANVAYA
+git switch integration/full-stack
+
+# 2. Backend Python 3.12 virtualenv (reads backend/pyproject.toml)
+cd C:\ANVAYA\backend
+py -3.12 -m venv .venv
+.\.venv\Scripts\python.exe -m pip install --upgrade pip
+.\.venv\Scripts\python.exe -m pip install -e ".[dev]"
+
+# 3. Voice-agent Python 3.12 virtualenv (reads voice_agent/pyproject.toml)
+cd C:\ANVAYA\voice_agent
+py -3.12 -m venv .venv
+.\.venv\Scripts\python.exe -m pip install --upgrade pip
+.\.venv\Scripts\python.exe -m pip install -e ".[dev]"
+# Optional when real LiveKit/Gemini/Deepgram/Cartesia keys are available:
+# .\.venv\Scripts\python.exe -m pip install -e ".[dev,livekit,gemini]"
+
+# 4. Supervisor Dashboard dependencies (reads apps/supervisor-dashboard/package.json)
+cd C:\ANVAYA\apps\supervisor-dashboard
+npm install
+```
+
+Generate a fresh local JWT signing secret on each developer machine (never share secrets across machines or commit `.env`):
+```powershell
+C:\ANVAYA\backend\.venv\Scripts\python.exe -c "import secrets; print(secrets.token_urlsafe(48))"
+```
 
 ---
 
