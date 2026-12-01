@@ -4,13 +4,13 @@
   "private": true,
   "type": "module",
   "scripts": {
-  "dev": "vite",
-  "build": "tsc --noEmit && vite build",
-  "test": "vitest run",
-  "test:e2e": "playwright test",
-  "test:e2e:smoke": "node scripts/browser-e2e.mjs",
-  "preview": "vite preview"
-}
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "test": "vitest run",
+    "test:e2e": "playwright test",
+    "test:e2e:smoke": "node scripts/browser-e2e.mjs",
+    "preview": "vite preview"
+  },
   "dependencies": {
     "openapi-fetch": "^0.17.0",
     "react": "^19.0.0",
