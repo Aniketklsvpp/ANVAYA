@@ -10,11 +10,16 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.common.enums import CallStatus, EscalationStatus, SafetyRiskLevel
 from app.core.config import Settings, get_settings
-from app.core.dependencies import TenantContext, get_tenant_context, require_roles
+from app.core.dependencies import (
+    TenantContext,
+    get_tenant_context,
+    require_roles,
+    require_scopes,
+)
 from app.core.security import ServicePrincipal
 from app.dashboard import service as dashboard_service
 from app.dashboard.events import default_event_broker, fetch_replay_events
-from app.database.session import get_db_session
+from app.database.session import AsyncSessionLocal, get_db_session
 from app.schemas.dashboard import (
     AuditLogListResponse,
     DashboardCallsResponse,
@@ -25,7 +30,11 @@ from app.schemas.dashboard import (
 router = APIRouter(tags=["Dashboard"])
 
 
-@router.get("/dashboard/overview", response_model=DashboardOverviewResponse)
+@router.get(
+    "/dashboard/overview",
+    response_model=DashboardOverviewResponse,
+    dependencies=[Depends(require_scopes("supervisor:read"))],
+)
 async def get_dashboard_overview(
     tenant: TenantContext = Depends(get_tenant_context),
     _: ServicePrincipal = Depends(require_roles("supervisor")),
@@ -38,7 +47,11 @@ async def get_dashboard_overview(
     )
 
 
-@router.get("/dashboard/calls", response_model=DashboardCallsResponse)
+@router.get(
+    "/dashboard/calls",
+    response_model=DashboardCallsResponse,
+    dependencies=[Depends(require_scopes("supervisor:read"))],
+)
 async def list_dashboard_calls(
     status_filter: CallStatus | None = Query(default=None, alias="status"),
     limit: int = Query(default=20, ge=1, le=100),
@@ -57,7 +70,11 @@ async def list_dashboard_calls(
     )
 
 
-@router.get("/dashboard/escalations", response_model=DashboardEscalationsResponse)
+@router.get(
+    "/dashboard/escalations",
+    response_model=DashboardEscalationsResponse,
+    dependencies=[Depends(require_scopes("supervisor:read"))],
+)
 async def list_dashboard_escalations(
     status_filter: EscalationStatus | None = Query(default=None, alias="status"),
     severity: SafetyRiskLevel | None = Query(default=None),
@@ -78,7 +95,11 @@ async def list_dashboard_escalations(
     )
 
 
-@router.get("/dashboard/audit-logs", response_model=AuditLogListResponse)
+@router.get(
+    "/dashboard/audit-logs",
+    response_model=AuditLogListResponse,
+    dependencies=[Depends(require_scopes("supervisor:read"))],
+)
 async def list_audit_logs(
     resource_type: str | None = Query(default=None),
     resource_id: str | None = Query(default=None),
@@ -100,23 +121,25 @@ async def list_audit_logs(
     )
 
 
-@router.get("/events/stream")
+@router.get("/events/stream", dependencies=[Depends(require_scopes("supervisor:read"))])
 async def stream_dashboard_events(
     request: Request,
     last_event_id: str | None = Header(default=None, alias="Last-Event-ID"),
     tenant: TenantContext = Depends(get_tenant_context),
     _: ServicePrincipal = Depends(require_roles("supervisor")),
     settings: Settings = Depends(get_settings),
-    db: AsyncSession = Depends(get_db_session),
 ) -> StreamingResponse:
     """Stream tenant-scoped Server-Sent Events with durable Last-Event-ID replay and heartbeats."""
     broker = getattr(request.app.state, "event_broker", default_event_broker)
-    replay_events = await fetch_replay_events(
-        db,
-        hospital_id=tenant.hospital_id,
-        branch_id=tenant.branch_id,
-        last_event_id=last_event_id,
-    )
+    session_factory = getattr(request.app.state, "session_factory", AsyncSessionLocal)
+    # Fetch replay events in a short-lived session so SSE never pins a DB pool connection
+    async with session_factory() as replay_db:
+        replay_events = await fetch_replay_events(
+            replay_db,
+            hospital_id=tenant.hospital_id,
+            branch_id=tenant.branch_id,
+            last_event_id=last_event_id,
+        )
     queue = broker.subscribe(tenant.hospital_id)
     heartbeat_interval = settings.sse_heartbeat_seconds
 

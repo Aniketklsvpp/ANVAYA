@@ -440,12 +440,19 @@ async def book_appointment(
     if existing:
         return existing
 
-    if not verified_ctx.is_supervisor and verified_ctx.patient_id != payload.patient_id:
-        raise AppError(
-            status.HTTP_403_FORBIDDEN,
-            "PATIENT_NOT_VERIFIED",
-            "Verification token does not match the patient_id in booking request.",
-        )
+    if not verified_ctx.is_supervisor:
+        if verified_ctx.patient_id != payload.patient_id:
+            raise AppError(
+                status.HTTP_403_FORBIDDEN,
+                "PATIENT_NOT_VERIFIED",
+                "Verification token does not match the patient_id in booking request.",
+            )
+        if verified_ctx.call_id != payload.call_id:
+            raise AppError(
+                status.HTTP_403_FORBIDDEN,
+                "PATIENT_NOT_VERIFIED",
+                "Verification token is not bound to the active call_id.",
+            )
 
     if not payload.explicit_confirmation:
         raise AppError(
@@ -659,23 +666,29 @@ async def reschedule_appointment(
             "Appointment rescheduling requires explicit_confirmation: true.",
         )
 
-    appt = (
-        await db.execute(
-            select(Appointment).where(
-                Appointment.id == appointment_id,
-                Appointment.hospital_id == hospital_id,
-            )
-        )
-    ).scalar_one_or_none()
+    appt_stmt = select(Appointment).where(
+        Appointment.id == appointment_id,
+        Appointment.hospital_id == hospital_id,
+    )
+    if db.get_bind().dialect.name == "postgresql":
+        appt_stmt = appt_stmt.with_for_update()
+    appt = (await db.execute(appt_stmt)).scalar_one_or_none()
     if appt is None:
         raise AppError(status.HTTP_404_NOT_FOUND, "RESOURCE_NOT_FOUND", "Appointment not found.")
 
-    if not verified_ctx.is_supervisor and verified_ctx.patient_id != appt.patient_id:
-        raise AppError(
-            status.HTTP_403_FORBIDDEN,
-            "PATIENT_NOT_VERIFIED",
-            "Verification token does not match the appointment owner.",
-        )
+    if not verified_ctx.is_supervisor:
+        if verified_ctx.patient_id != appt.patient_id:
+            raise AppError(
+                status.HTTP_403_FORBIDDEN,
+                "PATIENT_NOT_VERIFIED",
+                "Verification token does not match the appointment owner.",
+            )
+        if verified_ctx.call_id != payload.call_id:
+            raise AppError(
+                status.HTTP_403_FORBIDDEN,
+                "PATIENT_NOT_VERIFIED",
+                "Verification token is not bound to the active call_id.",
+            )
 
     if appt.status not in _ACTIVE_APPOINTMENT_STATUSES:
         raise AppError(
@@ -845,23 +858,29 @@ async def cancel_appointment(
             "Appointment cancellation requires explicit_confirmation: true.",
         )
 
-    appt = (
-        await db.execute(
-            select(Appointment).where(
-                Appointment.id == appointment_id,
-                Appointment.hospital_id == hospital_id,
-            )
-        )
-    ).scalar_one_or_none()
+    appt_stmt = select(Appointment).where(
+        Appointment.id == appointment_id,
+        Appointment.hospital_id == hospital_id,
+    )
+    if db.get_bind().dialect.name == "postgresql":
+        appt_stmt = appt_stmt.with_for_update()
+    appt = (await db.execute(appt_stmt)).scalar_one_or_none()
     if appt is None:
         raise AppError(status.HTTP_404_NOT_FOUND, "RESOURCE_NOT_FOUND", "Appointment not found.")
 
-    if not verified_ctx.is_supervisor and verified_ctx.patient_id != appt.patient_id:
-        raise AppError(
-            status.HTTP_403_FORBIDDEN,
-            "PATIENT_NOT_VERIFIED",
-            "Verification token does not match the appointment owner.",
-        )
+    if not verified_ctx.is_supervisor:
+        if verified_ctx.patient_id != appt.patient_id:
+            raise AppError(
+                status.HTTP_403_FORBIDDEN,
+                "PATIENT_NOT_VERIFIED",
+                "Verification token does not match the appointment owner.",
+            )
+        if verified_ctx.call_id != payload.call_id:
+            raise AppError(
+                status.HTTP_403_FORBIDDEN,
+                "PATIENT_NOT_VERIFIED",
+                "Verification token is not bound to the active call_id.",
+            )
 
     if appt.status == AppointmentStatus.CANCELLED.value:
         raise AppError(

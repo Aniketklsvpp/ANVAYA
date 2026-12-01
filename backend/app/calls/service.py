@@ -3,7 +3,7 @@
 from uuid import UUID
 
 from fastapi import status
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.audit.service import record_audit_log
@@ -13,6 +13,7 @@ from app.core.idempotency import IdempotencyService, compute_request_hash
 from app.dashboard.events import default_event_broker, persist_realtime_event
 from app.database.base import utcnow
 from app.models.journey import CallSession, JourneyEvent, PatientJourney
+from app.models.patient import VerificationSession
 from app.models.tenant import Branch, Hospital
 from app.schemas.calls import CallSessionResponse, EndCallRequest, StartCallRequest
 
@@ -224,6 +225,17 @@ async def end_call_session(
     if payload.summary_note:
         checkpoint["last_call_summary"] = payload.summary_note
     journey.checkpoint = checkpoint
+
+    # Revoke active verification tokens issued for this call so ended calls cannot access PHI
+    await db.execute(
+        update(VerificationSession)
+        .where(
+            VerificationSession.hospital_id == hospital_id,
+            VerificationSession.call_id == call.id,
+            VerificationSession.revoked_at.is_(None),
+        )
+        .values(revoked_at=now)
+    )
 
     record_audit_log(
         db,
