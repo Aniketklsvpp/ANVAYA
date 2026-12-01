@@ -50,6 +50,25 @@ class VoiceSession:
 
     async def start(self) -> list[TTSAudioChunk]:
         """Begin session with a natural greeting and synthesize initial audio."""
+        if not self.backend.is_mock_client and getattr(self.backend, "call_id", None) is None:
+            try:
+                if getattr(self.backend, "hospital_id", None) is None:
+                    resolve_fn = getattr(self.backend, "resolve_hospital_context", None)
+                    if callable(resolve_fn):
+                        await resolve_fn(did_number="+918040001100")
+                start_fn = getattr(self.backend, "start_call", None)
+                if callable(start_fn):
+                    await start_fn(
+                        external_call_sid=self.session_id,
+                        dialed_number="+918040001100",
+                    )
+            except Exception as exc:
+                log_event(
+                    logger,
+                    "live_call_init_failed",
+                    session_id=self.session_id,
+                    error=type(exc).__name__,
+                )
         log_event(logger, "session_started", session_id=self.session_id)
         greeting = self.conversation.get_greeting()
         return await self._speak(greeting)
@@ -180,5 +199,17 @@ class VoiceSession:
 
     async def close(self) -> None:
         await self.tts.cancel_active_synthesis()
+        if not self.backend.is_mock_client and getattr(self.backend, "call_id", None) is not None:
+            end_fn = getattr(self.backend, "end_call", None)
+            if callable(end_fn):
+                try:
+                    await end_fn(end_reason="COMPLETED", duration_seconds=0)
+                except Exception as exc:
+                    log_event(
+                        logger,
+                        "live_call_end_failed",
+                        session_id=self.session_id,
+                        error=type(exc).__name__,
+                    )
         self.state = SessionState.CLOSED
         log_event(logger, "session_closed", session_id=self.session_id)

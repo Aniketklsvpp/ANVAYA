@@ -17,7 +17,10 @@ from anvaya_voice.config import (
 )
 from anvaya_voice.journey import JourneyState
 from anvaya_voice.livekit_runner import resolve_livekit_pipeline_spec
-from anvaya_voice.session import SessionState
+from anvaya_voice.providers.llm import MockLLMProvider
+from anvaya_voice.providers.stt import MockSTTProvider
+from anvaya_voice.providers.tts import MockTTSProvider
+from anvaya_voice.session import SessionState, VoiceSession
 from anvaya_voice.tools import (
     AnvayaToolExecutor,
     SafetyOverrideBlockedError,
@@ -186,4 +189,73 @@ def test_openapi_adapter_handles_timeouts_and_unavailable_backend_safely() -> No
     assert safety_outage.decision == "ESCALATE"
     assert safety_outage.reason == "backend_unavailable"
 
+
+def test_voice_session_live_adapter_starts_and_ends_call_session() -> None:
+    import json
+
+    calls_seen: list[str] = []
+
+    def handler(req: httpx2.Request) -> httpx2.Response:
+        if req.url.path.endswith("/calls") and req.method == "POST":
+            calls_seen.append("POST:/calls")
+            return httpx2.Response(
+                201,
+                headers={"Content-Type": "application/json"},
+                content=json.dumps({
+                    "call_id": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
+                    "hospital_id": "11111111-1111-1111-1111-111111111111",
+                    "branch_id": "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa",
+                    "external_call_sid": "local-sess-1",
+                    "status": "ACTIVE",
+                    "journey_id": "44444444-4444-4444-4444-444444444444",
+                    "journey_state": "CALL_STARTED",
+                    "is_patient_verified": False,
+                    "language": "en",
+                    "started_at": "2026-12-01T10:00:00Z",
+                }).encode("utf-8"),
+            )
+        if req.url.path.endswith("/end") and req.method == "POST":
+            calls_seen.append("POST:/calls/end")
+            return httpx2.Response(
+                200,
+                headers={"Content-Type": "application/json"},
+                content=json.dumps({
+                    "call_id": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
+                    "hospital_id": "11111111-1111-1111-1111-111111111111",
+                    "branch_id": "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa",
+                    "external_call_sid": "local-sess-1",
+                    "status": "ENDED",
+                    "journey_id": "44444444-4444-4444-4444-444444444444",
+                    "journey_state": "CALL_STARTED",
+                    "is_patient_verified": False,
+                    "language": "en",
+                    "started_at": "2026-12-01T10:00:00Z",
+                }).encode("utf-8"),
+            )
+        return httpx2.Response(404, json={})
+
+    adapter = OpenAPIBackendAdapter(
+        BackendConfig(
+            mode="live",
+            base_url="http://127.0.0.1:8000/api/v1",
+            service_jwt_secret="test-only-ephemeral-secret-at-least-32-bytes",
+            hospital_id="11111111-1111-1111-1111-111111111111",
+            branch_id="aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa",
+        ),
+        async_httpx_client=httpx2.AsyncClient(
+            base_url="http://127.0.0.1:8000/api/v1",
+            transport=httpx2.MockTransport(handler),
+        ),
+    )
+    sess = VoiceSession(
+        session_id="local-sess-1",
+        stt=MockSTTProvider(),
+        tts=MockTTSProvider(),
+        llm=MockLLMProvider(),
+        backend=adapter,
+    )
+    asyncio.run(sess.start())
+    assert adapter.call_id is not None
+    asyncio.run(sess.close())
+    assert calls_seen == ["POST:/calls", "POST:/calls/end"]
 

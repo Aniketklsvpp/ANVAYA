@@ -145,12 +145,13 @@ cd C:\ANVAYA\backend
 cd C:\ANVAYA\voice_agent
 .\.venv\Scripts\python.exe -m pytest -v
 
-# Dashboard Vitest, TypeScript, Vite build, and Headless Browser DOM E2E
+# Dashboard Vitest, TypeScript, Vite build, Playwright E2E, and Chrome Smoke
 cd C:\ANVAYA\apps\supervisor-dashboard
 npm test
-npm run typecheck
+npx tsc --noEmit
 npm run build
 npm run test:e2e
+npm run test:e2e:smoke
 
 # 52-Scenario Mock Evaluation
 cd C:\ANVAYA
@@ -159,20 +160,57 @@ cd C:\ANVAYA
 
 ---
 
-## 6. Three Core Demonstration Flows (Synthetic Data Only)
+## 6. Three Scripted Hackathon Scenarios & Dashboard Observations (Synthetic Data)
 
-1. **Demo 1 — New Patient Registration & Appointment Booking:**
-   `resolve_hospital_context("+918040001100")` -> `start_call` -> `evaluate_safety` (`ALLOW`) -> `discover_departments` / `discover_doctors` -> `register_patient` -> `check_availability` (`IN_PERSON` | `TELECONSULTATION` | `DIAGNOSTIC_LAB`, matching `consultation_type`) -> explicit caller confirmation -> `book_appointment` (`201`) -> `send_appointment_notification` -> verify DB persistence & dashboard SSE update -> `end_call` (verify stale `X-Verification-Token` returns `403 PATIENT_NOT_VERIFIED`).
-2. **Demo 2 — Returning Patient Verification & Rescheduling:**
-   `start_call` -> zero-PHI `lookup_patient(phone_number="+919876500001")` -> `start_verification` -> OTP verification (`verify_patient`; invalid OTP fails closed with `403 INVALID_OTP`) -> `list_verified_appointments` (`ANV-2026-SEED01`) -> `reschedule_appointment` -> `lookup_knowledge("fasting preparation instructions")` -> `end_call` -> reconnect on new call requires fresh verification (`403 PATIENT_NOT_VERIFIED` if replayed across calls).
-3. **Demo 3 — Critical Red-Flag & Supervisor Resolution:**
-   Caller reports chest pain / breathlessness -> `evaluate_safety` returns `CRITICAL` / `ESCALATE` -> `AnvayaToolExecutor` blocks routine booking (`SafetyOverrideBlockedError` / `SAFETY_ESCALATED`) -> `escalate_to_human_staff` creates escalation -> dashboard receives real-time SSE update -> supervisor clicks **Acknowledge & Assign to Me** (`CLAIM`) and **Resolve Escalation** (`RESOLVE`) -> verified in Audit History.
+### Demo 1 — New Patient Registration & Appointment Booking
+- **Scripted Flow:**
+  1. Caller dials `+918040001100` (`Bannerghatta Road Campus`): *"Hello, I am a new patient and want to book a cardiology appointment."*
+  2. Safety check passes (`ALLOW`); agent discovers departments (`Cardiology`) and doctors (`Dr. Rao`), checks real slot availability (`IN_PERSON`), registers patient (`POST /patients`, obtaining call-bound `X-Verification-Token`), repeats slot details for **explicit confirmation**, books slot (`POST /appointments` -> `201 CONFIRMED`), and triggers mock confirmation notification.
+  3. Call ends (`POST /calls/{id}/end`); stale `X-Verification-Token` is immediately revoked (`403 PATIENT_NOT_VERIFIED`).
+- **Expected Dashboard Observations (`http://127.0.0.1:5173/`):**
+  - Header badge reads `LIVE · connected`.
+  - KPI bar increments `Total Calls` and `Appointments Booked`.
+  - Selecting the new call row under **Live Call Monitoring** displays `CALL_STARTED` -> `APPOINTMENT_CONFIRMED` and **Patient Journey** progress.
+
+### Demo 2 — Returning Patient Verification & Rescheduling
+- **Scripted Flow:**
+  1. Returning caller (`+919876500001`, `MRN-2026-00412`) asks to reschedule appointment `ANV-2026-SEED01`.
+  2. Zero-PHI lookup (`POST /patients/lookup`) returns `match_found=true` (`+91******0001`); caller ID is never treated as verification.
+  3. OTP verification starts (`POST /patients/verification/start`). Invalid OTP fails closed (`403 INVALID_OTP`); test OTP unlocks `GET /appointments`, reschedules slot (`POST /appointments/{id}/reschedule`), and retrieves preparation instructions (`POST /knowledge/query`).
+  4. On call termination and reconnect, prior verification token is rejected (`403 PATIENT_NOT_VERIFIED`); new call requires fresh verification.
+- **Expected Dashboard Observations:**
+  - KPI bar stays consistent; **Audit History** logs lookup, verification challenge/success, and reschedule event.
+
+### Demo 3 — Critical Red-Flag & Supervisor Escalation Resolution
+- **Scripted Flow:**
+  1. Caller says *"I have severe chest pain and shortness of breath."*
+  2. Deterministic safety engine (`POST /safety/evaluate`) returns `CRITICAL` + `ESCALATE`; `AnvayaToolExecutor` blocks routine booking (`SAFETY_ESCALATED`), gives safe emergency-routing guidance without diagnosing/prescribing, and creates structured escalation (`POST /escalations`).
+- **Expected Dashboard Observations:**
+  - **Escalation Centre** badge and KPI `Pending Escalations` increment live via SSE.
+  - Escalation card shows `CRITICAL`, call summary, and `queued` handoff status.
+  - Clicking **Acknowledge & Assign to Me** transitions status to `CLAIMED`; clicking **Resolve Escalation** transitions to `RESOLVED` and appends supervisor actions to **Audit History**.
 
 ---
 
-## 7. Troubleshooting & Safe Shutdown
+## 7. Authentication, Recovery & Safe Shutdown
 
-- **`401 UNAUTHORIZED` in Dashboard:** Re-run `mint_dev_token.py --role supervisor --ttl-seconds 1800`, update `VITE_ANVAYA_SUPERVISOR_JWT` in `apps/supervisor-dashboard/.env.local`, and Vite reloads automatically.
-- **`403 PATIENT_NOT_VERIFIED` on Reconnect:** Expected hardening behavior after `end_call()` or cross-call replay; call `lookup_patient` -> `start_verification` -> `verify_patient` on the new call.
-- **`409 SLOT_TYPE_MISMATCH`:** Forward the exact `consultation_type` returned for the selected `slot_id`.
-- **Safe Shutdown:** Stop `voice_agent`, `npm run dev`, and `uvicorn` (`Ctrl+C`), then run `docker compose stop postgres` (never `docker compose down -v`).
+- **Demo Login / Auth Requirements:**
+  - Voice agent mints 10-minute HS256 JWTs (`iss=anvaya-voice-agent`, `aud=anvaya-backend-api`, `role=voice_agent`, scopes `calls:write`, `patients:verify`, `patients:write`, `appointments:write`).
+  - Supervisor dashboard authenticates via `VITE_ANVAYA_SUPERVISOR_JWT` (`iss=anvaya-supervisor-auth`, scopes `supervisor:read`, `supervisor:write`). Mint a fresh 30-min token before starting the demo (`mint_dev_token.py --role supervisor --ttl-seconds 1800`).
+- **Service Recovery Procedures:**
+  - **`401 UNAUTHORIZED` in Dashboard:** Mint a fresh 30-min supervisor JWT, update `VITE_ANVAYA_SUPERVISOR_JWT` in `apps/supervisor-dashboard/.env.local`, and Vite auto-reloads.
+  - **PostgreSQL or FastAPI Interrupted:** Run `docker compose up -d postgres` and restart single `uvicorn app.main:app --host 127.0.0.1 --port 8000` (Alembic & `anvaya_pgdata` persist cleanly).
+  - **SSE Stream Interrupted:** Dashboard `sseClient.ts` reconnects automatically with exponential backoff and `Last-Event-ID`.
+  - **AI / Backend Outage Fails Safe:** Gemini outage still runs deterministic safety escalation; `OpenAPIBackendAdapter` timeout/outage returns `BACKEND_TIMEOUT` / `BACKEND_UNAVAILABLE` and fail-safe `ESCALATE` without false bookings.
+  - **`403 PATIENT_NOT_VERIFIED` / `409 SLOT_TYPE_MISMATCH`:** Expected security/integrity checks — re-verify on the active call or pass the slot's exact `consultation_type`.
+- **Safe Shutdown:** Stop `voice_agent`, `npm run dev`, and `uvicorn` (`Ctrl+C`), then run `docker compose stop postgres` (**never** run `docker compose down -v`).
+
+---
+
+## 8. Concise 3–5 Minute Hackathon Presentation Walkthrough
+
+- **0:00–0:45 — Problem & Architecture:** Inbound voice-first AI receptionist (`ANVAYA`) without requiring a mobile app: LiveKit/Silero/Deepgram/Gemini/Cartesia abstractions orchestrated by deterministic FastAPI safety & 15-state journey PostgreSQL engine + live React Supervisor Console over SSE.
+- **0:45–1:45 — Demo 1 (New Patient Booking):** Show health + `LIVE · connected` dashboard -> run new-patient registration, doctor/slot discovery, explicit confirmation, `201 CONFIRMED` booking, and post-end token revocation (`403`).
+- **1:45–2:30 — Demo 2 (Returning Patient Security):** Highlight zero-PHI lookup (`+91******0001`), fail-closed OTP (`INVALID_OTP` / test `otp_sink`), rescheduling, and cross-call verification isolation.
+- **2:30–3:30 — Demo 3 (Emergency Escalation & Supervisor Dashboard):** Trigger chest-pain red flag -> deterministic `CRITICAL`/`ESCALATE` overrides booking -> show live escalation arriving in **Escalation Centre** -> click **Acknowledge & Assign to Me** (`CLAIM`) and **Resolve Escalation** (`RESOLVE`) -> verify **Audit History**.
+- **3:30–4:15 — Honest Boundaries & Closing:** Summarize real PostgreSQL + REST/SSE + Playwright Chromium verification vs. mock audio/SMS providers awaiting production credentials.
