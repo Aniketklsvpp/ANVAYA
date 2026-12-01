@@ -140,7 +140,6 @@ async def test_sse_auth_persistent_replay_heartbeats_and_tenant_isolation(client
         tenant=TenantContext(hospital_id=HOSPITAL_ID, branch_id=BRANCH_BGR_ID),
         _=None,  # type: ignore[arg-type]
         settings=fast_settings,
-        db=db_session,
     )
     chunks: list[str] = []
     async for chunk in resp1.body_iterator:
@@ -167,7 +166,6 @@ async def test_sse_auth_persistent_replay_heartbeats_and_tenant_isolation(client
         tenant=TenantContext(hospital_id=HOSPITAL_ID, branch_id=BRANCH_BGR_ID),
         _=None,  # type: ignore[arg-type]
         settings=fast_settings,
-        db=db_session,
     )
     replay_chunks: list[str] = []
     async for chunk in resp2.body_iterator:

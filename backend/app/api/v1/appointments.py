@@ -17,6 +17,7 @@ from app.core.dependencies import (
     get_required_verified_patient,
     get_service_principal,
     get_tenant_context,
+    require_scopes,
 )
 from app.core.security import ServicePrincipal
 from app.database.session import get_db_session
@@ -73,7 +74,12 @@ async def list_patient_appointments(
     )
 
 
-@router.post("", response_model=AppointmentResponse, status_code=status.HTTP_201_CREATED)
+@router.post(
+    "",
+    response_model=AppointmentResponse,
+    status_code=status.HTTP_201_CREATED,
+    dependencies=[Depends(require_scopes("appointments:write"))],
+)
 async def book_appointment(
     payload: BookAppointmentRequest,
     tenant: TenantContext = Depends(get_required_branch_tenant_context),
@@ -110,7 +116,11 @@ async def get_appointment(
     )
 
 
-@router.post("/{appointment_id}/reschedule", response_model=AppointmentResponse)
+@router.post(
+    "/{appointment_id}/reschedule",
+    response_model=AppointmentResponse,
+    dependencies=[Depends(require_scopes("appointments:write"))],
+)
 async def reschedule_appointment(
     appointment_id: UUID,
     payload: RescheduleAppointmentRequest,
@@ -132,7 +142,11 @@ async def reschedule_appointment(
     return JSONResponse(status_code=status_code, content=body)
 
 
-@router.post("/{appointment_id}/cancel", response_model=AppointmentResponse)
+@router.post(
+    "/{appointment_id}/cancel",
+    response_model=AppointmentResponse,
+    dependencies=[Depends(require_scopes("appointments:write"))],
+)
 async def cancel_appointment(
     appointment_id: UUID,
     payload: CancelAppointmentRequest,

@@ -1,10 +1,11 @@
 """Repeatable, idempotent synthetic seed data for ANVAYA demonstration hospital."""
 
+import argparse
 import asyncio
 from datetime import date, datetime, time, timedelta, timezone
 from uuid import UUID
 
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.common.enums import ConsultationType, Gender
@@ -54,14 +55,28 @@ SLOT_IYER_1_ID = UUID("88888888-8888-8888-8888-888888888805")
 SLOT_LAB_1_ID = UUID("88888888-8888-8888-8888-888888888806")
 
 
-async def _upsert_by_id(db: AsyncSession, model_cls, obj_id: UUID, values: dict) -> None:
+async def _upsert_by_id(
+    db: AsyncSession, model_cls, obj_id: UUID, values: dict, *, overwrite: bool = False
+) -> None:
     existing = (await db.execute(select(model_cls).where(model_cls.id == obj_id))).scalar_one_or_none()
     if existing is None:
         db.add(model_cls(id=obj_id, **values))
+    elif overwrite:
+        for key, val in values.items():
+            setattr(existing, key, val)
 
 
-async def seed_demo_hospital(db: AsyncSession, *, base_date: date | None = None) -> dict[str, str]:
-    """Idempotently populate one demonstration hospital and synthetic operational fixtures."""
+async def seed_demo_hospital(
+    db: AsyncSession,
+    *,
+    base_date: date | None = None,
+    reset_demo: bool = False,
+) -> dict[str, str]:
+    """Idempotently populate one demonstration hospital and synthetic operational fixtures.
+
+    When `reset_demo=True`, restores seeded demo slots and Demo 2's returning-patient
+    appointment baseline so live Demo 1 / Demo 2 / Demo 3 flows can be repeated cleanly.
+    """
     target_date = base_date or (datetime.now(timezone.utc).date() + timedelta(days=1))
     ist_offset = timezone(timedelta(hours=5, minutes=30))
 
@@ -299,6 +314,21 @@ async def seed_demo_hospital(db: AsyncSession, *, base_date: date | None = None)
             (SLOT_IYER_1_ID, BRANCH_WFD_ID, DOC_IYER_ID, DEPT_ORTHO_ID, 12, 0, 12, 20, "12:00", ConsultationType.IN_PERSON, True),
             (SLOT_LAB_1_ID, BRANCH_BGR_ID, DOC_DESHMUKH_ID, DEPT_LAB_ID, 9, 0, 9, 20, "09:00", ConsultationType.DIAGNOSTIC_LAB, True),
         ]
+        seeded_slot_ids = [s[0] for s in slots]
+        seeded_appt_id = UUID("99999999-9999-9999-9999-999999999901")
+        if reset_demo:
+            await db.execute(
+                update(Appointment)
+                .where(
+                    Appointment.hospital_id == HOSPITAL_ID,
+                    Appointment.slot_id.in_(seeded_slot_ids),
+                    Appointment.id != seeded_appt_id,
+                    Appointment.status.in_(["CONFIRMED", "RESCHEDULED", "CHECKED_IN"]),
+                )
+                .values(status="CANCELLED", cancelled_reason="Reset for repeatable demo run")
+            )
+            await db.flush()
+
         for s_id, br_id, doc_id, dept_id, h1, m1, h2, m2, lbl, ctype, avail in slots:
             await _upsert_by_id(
                 db,
@@ -317,6 +347,7 @@ async def seed_demo_hospital(db: AsyncSession, *, base_date: date | None = None)
                     "is_available": avail,
                     "version": 1,
                 },
+                overwrite=reset_demo,
             )
         await db.flush()
 
@@ -324,7 +355,7 @@ async def seed_demo_hospital(db: AsyncSession, *, base_date: date | None = None)
         await _upsert_by_id(
             db,
             Appointment,
-            UUID("99999999-9999-9999-9999-999999999901"),
+            seeded_appt_id,
             {
                 "hospital_id": HOSPITAL_ID,
                 "branch_id": BRANCH_BGR_ID,
@@ -344,6 +375,7 @@ async def seed_demo_hospital(db: AsyncSession, *, base_date: date | None = None)
                 "explicit_confirmation": True,
                 "confirmed_at": datetime.now(timezone.utc),
             },
+            overwrite=reset_demo,
         )
 
         # Approved Knowledge Documents
@@ -493,8 +525,15 @@ async def seed_demo_hospital(db: AsyncSession, *, base_date: date | None = None)
 
 
 async def _main() -> None:
+    parser = argparse.ArgumentParser(description="Seed ANVAYA demonstration hospital fixtures.")
+    parser.add_argument(
+        "--reset-demo",
+        action="store_true",
+        help="Restore deterministic seeded demo slots and Demo 2 returning appointment baseline.",
+    )
+    args = parser.parse_args()
     async with AsyncSessionLocal() as db:
-        summary = await seed_demo_hospital(db)
+        summary = await seed_demo_hospital(db, reset_demo=args.reset_demo)
         print("Seed completed:", summary)
 
 

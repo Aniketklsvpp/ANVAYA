@@ -69,7 +69,7 @@ def require_scopes(*required_scopes: str):
     async def _check_scopes(
         principal: ServicePrincipal = Depends(get_service_principal),
     ) -> ServicePrincipal:
-        if principal.scopes and not set(required_scopes).issubset(principal.scopes):
+        if not set(required_scopes).issubset(principal.scopes):
             raise AppError(
                 status.HTTP_403_FORBIDDEN,
                 "INSUFFICIENT_ROLE",

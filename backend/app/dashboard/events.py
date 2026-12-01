@@ -125,7 +125,7 @@ async def fetch_replay_events(
 ) -> list[PublishedEvent]:
     """Query persisted events strictly after `last_event_id` within tenant scope."""
     after_seq = 0
-    if last_event_id:
+    if last_event_id and last_event_id.strip():
         cursor_row = (
             await db.execute(
                 select(RealtimeEventRecord.seq).where(
@@ -134,8 +134,9 @@ async def fetch_replay_events(
                 )
             )
         ).scalar_one_or_none()
-        if cursor_row is not None:
-            after_seq = int(cursor_row)
+        if cursor_row is None:
+            return []
+        after_seq = int(cursor_row)
 
     stmt = select(RealtimeEventRecord).where(
         RealtimeEventRecord.hospital_id == hospital_id,
