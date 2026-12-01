@@ -3,11 +3,13 @@ import type { EscalationAlert } from "../types/supervisor";
 interface EscalationCentreProps {
   escalations: readonly EscalationAlert[];
   onAcknowledge: (escalationId: string) => void;
+  onResolve: (escalationId: string) => void;
 }
 
 export function EscalationCentre({
   escalations,
   onAcknowledge,
+  onResolve,
 }: EscalationCentreProps) {
   return (
     <section className="panel" aria-label="Escalation Centre">
@@ -68,16 +70,26 @@ export function EscalationCentre({
                   : "None"}
               </div>
 
-              <button
-                type="button"
-                className="btn btn-primary"
-                disabled={esc.handoffStatus !== "queued"}
-                onClick={() => onAcknowledge(esc.id)}
-              >
-                {esc.handoffStatus === "queued"
-                  ? "Acknowledge & Assign to Me"
-                  : `Acknowledged (${esc.assignedStaff ?? "Staff"})`}
-              </button>
+              <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                <button
+                  type="button"
+                  className="btn btn-primary"
+                  disabled={esc.handoffStatus !== "queued"}
+                  onClick={() => onAcknowledge(esc.id)}
+                >
+                  {esc.handoffStatus === "queued"
+                    ? "Acknowledge & Assign to Me"
+                    : `Acknowledged (${esc.assignedStaff ?? "Staff"})`}
+                </button>
+                <button
+                  type="button"
+                  className="btn"
+                  disabled={esc.handoffStatus === "transferred"}
+                  onClick={() => onResolve(esc.id)}
+                >
+                  {esc.handoffStatus === "transferred" ? "Resolved" : "Resolve Escalation"}
+                </button>
+              </div>
             </div>
           ))}
         </div>
