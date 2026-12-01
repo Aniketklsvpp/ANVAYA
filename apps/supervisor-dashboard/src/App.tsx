@@ -82,10 +82,22 @@ export function App() {
       .then((snap) => {
         if (!active) return;
         setIsDemoData(snap.isDemoData);
-        setCalls(snap.calls);
-        setEscalations(snap.escalations);
-        setAuditLogs(snap.auditLogs);
-        setSelectedCallRef(snap.calls[0]?.callRef ?? null);
+        setCalls((prev) => {
+          const seen = new Set(snap.calls.map((c) => c.callRef));
+          const extra = prev.filter((c) => !seen.has(c.callRef));
+          return [...extra, ...snap.calls];
+        });
+        setEscalations((prev) => {
+          const seen = new Set(snap.escalations.map((e) => e.id));
+          const extra = prev.filter((e) => !seen.has(e.id));
+          return [...extra, ...snap.escalations];
+        });
+        setAuditLogs((prev) => {
+          const seen = new Set(snap.auditLogs.map((a) => a.id));
+          const extra = prev.filter((a) => !seen.has(a.id));
+          return [...extra, ...snap.auditLogs];
+        });
+        setSelectedCallRef((prev) => prev ?? snap.calls[0]?.callRef ?? null);
         setLoading(false);
       })
       .catch((err: unknown) => {
