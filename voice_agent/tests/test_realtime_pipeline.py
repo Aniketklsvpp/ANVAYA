@@ -1,11 +1,14 @@
 """Tests for LiveKit pipeline spec, AnvayaToolExecutor safety guards, and silence handling."""
 
 import asyncio
+import httpx2
 import pytest
 
 from anvaya_voice.agent import create_local_session
 from anvaya_voice.backend import MockBackendClient
+from anvaya_voice.backend.openapi_adapter import OpenAPIBackendAdapter
 from anvaya_voice.config import (
+    BackendConfig,
     ConfigurationError,
     GeminiConfig,
     LiveKitConfig,
@@ -15,7 +18,11 @@ from anvaya_voice.config import (
 from anvaya_voice.journey import JourneyState
 from anvaya_voice.livekit_runner import resolve_livekit_pipeline_spec
 from anvaya_voice.session import SessionState
-from anvaya_voice.tools import AnvayaToolExecutor, SafetyOverrideBlockedError
+from anvaya_voice.tools import (
+    AnvayaToolExecutor,
+    SafetyOverrideBlockedError,
+    build_livekit_tool_handlers,
+)
 
 
 def test_livekit_pipeline_spec_validates_providers_and_rejects_mocks() -> None:
@@ -93,4 +100,90 @@ def test_silence_timeout_prompts_then_escalates() -> None:
     assert len(chunks_2) >= 1
     assert session.state == SessionState.ESCALATED
     assert session.context.journey_state == JourneyState.ESCALATION
+
+
+def test_livekit_tool_handlers_complete_set_and_safe_error_wrappers() -> None:
+    backend = MockBackendClient()
+    executor = AnvayaToolExecutor(backend=backend, session_id="lk-tools-1")
+    handlers = {fn.__name__: fn for fn in build_livekit_tool_handlers(executor)}
+
+    expected_names = {
+        "evaluate_safety",
+        "discover_departments",
+        "discover_doctors",
+        "check_slot_availability",
+        "lookup_patient",
+        "start_patient_verification",
+        "verify_patient_otp",
+        "register_new_patient",
+        "list_patient_appointments",
+        "book_appointment",
+        "reschedule_appointment",
+        "cancel_appointment",
+        "lookup_hospital_knowledge",
+        "send_appointment_notification",
+        "escalate_to_human_staff",
+    }
+    assert expected_names == set(handlers)
+
+    init_res = asyncio.run(executor.initialize_call(external_call_sid="lk-tools-1"))
+    assert init_res.accepted is True
+
+    avail = asyncio.run(handlers["check_slot_availability"](department="Cardiology"))
+    assert avail["accepted"] is True
+
+    esc_safety = asyncio.run(handlers["evaluate_safety"](utterance="I have severe chest pain"))
+    assert esc_safety["decision"] == "ESCALATE"
+
+    blocked_book = asyncio.run(
+        handlers["book_appointment"](
+            slot_id="88888888-8888-8888-8888-888888888801",
+            consultation_type="IN_PERSON",
+            explicit_confirmation=True,
+        )
+    )
+    assert blocked_book["accepted"] is False
+    assert blocked_book["status"] == "SAFETY_ESCALATED"
+
+    end_res = asyncio.run(executor.end_call())
+    assert end_res.accepted is True
+
+
+def test_openapi_adapter_handles_timeouts_and_unavailable_backend_safely() -> None:
+    def timeout_handler(req: httpx2.Request) -> httpx2.Response:
+        raise httpx2.ReadTimeout("simulated timeout", request=req)
+
+    def connect_handler(req: httpx2.Request) -> httpx2.Response:
+        raise httpx2.ConnectError("simulated outage", request=req)
+
+    cfg = BackendConfig(
+        mode="live",
+        base_url="http://127.0.0.1:8000/api/v1",
+        service_jwt_secret="test-only-ephemeral-secret-at-least-32-bytes",
+        hospital_id="11111111-1111-1111-1111-111111111111",
+        branch_id="aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa",
+    )
+
+    timeout_adapter = OpenAPIBackendAdapter(
+        cfg,
+        async_httpx_client=httpx2.AsyncClient(
+            base_url=cfg.base_url,
+            transport=httpx2.MockTransport(timeout_handler),
+        ),
+    )
+    res_timeout = asyncio.run(timeout_adapter.lookup_knowledge("visiting hours"))
+    assert res_timeout.accepted is False
+    assert res_timeout.status_label == "BACKEND_TIMEOUT"
+
+    outage_adapter = OpenAPIBackendAdapter(
+        cfg,
+        async_httpx_client=httpx2.AsyncClient(
+            base_url=cfg.base_url,
+            transport=httpx2.MockTransport(connect_handler),
+        ),
+    )
+    safety_outage = asyncio.run(outage_adapter.evaluate_safety("s1", "hello"))
+    assert safety_outage.decision == "ESCALATE"
+    assert safety_outage.reason == "backend_unavailable"
+
 

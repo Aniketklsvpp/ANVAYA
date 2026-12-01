@@ -9,6 +9,11 @@ export interface SupervisorApiClient {
   readonly isDemoAdapter: boolean;
   fetchSnapshot(): Promise<SupervisorSnapshot>;
   acknowledgeEscalation(escalationId: string, staffName: string): Promise<void>;
+  resolveEscalation(
+    escalationId: string,
+    staffName: string,
+    resolutionNotes?: string,
+  ): Promise<void>;
 }
 
 /**

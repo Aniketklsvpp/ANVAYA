@@ -63,6 +63,7 @@ export function App() {
   const [tab, setTab] = useState<TabId>("operations");
   const [loading, setLoading] = useState(!modeError);
   const [error, setError] = useState<string | null>(modeError);
+  const [actionError, setActionError] = useState<string | null>(null);
   const [connectionState, setConnectionState] = useState<ConnectionState>(
     modeError ? "error" : api.isDemoAdapter ? "demo_mock" : "connecting",
   );
@@ -131,28 +132,33 @@ export function App() {
   function applyContractEvent(evt: ContractRealtimeEvent) {
     const callId = typeof evt.payload.call_id === "string" ? evt.payload.call_id : null;
     if (evt.event_type === "call.started" && callId) {
-      setCalls((prev) => [
-        {
-          callRef: callId,
-          hospitalName: evt.hospital_id,
-          branchName: evt.branch_id ?? "Primary",
-          startTime: evt.occurred_at,
-          durationSeconds: 0,
-          language: "en",
-          conversationStatus: "ACTIVE",
-          currentJourneyStage: "identification",
-          currentOperation: "CALL_STARTED",
-          callStatus: "active",
-          patientVerified: false,
-          responseLatencyMs: null,
-          extractedInfo: {},
-          journeyHistory: [],
-          transcript: [],
-          toolCalls: [],
-          bookingCompleted: false,
-        },
-        ...prev,
-      ]);
+      setCalls((prev) => {
+        if (prev.some((c) => c.callRef === callId)) {
+          return prev;
+        }
+        return [
+          {
+            callRef: callId,
+            hospitalName: evt.hospital_id,
+            branchName: evt.branch_id ?? "Primary",
+            startTime: evt.occurred_at,
+            durationSeconds: 0,
+            language: "en",
+            conversationStatus: "ACTIVE",
+            currentJourneyStage: "identification",
+            currentOperation: "CALL_STARTED",
+            callStatus: "active",
+            patientVerified: false,
+            responseLatencyMs: null,
+            extractedInfo: {},
+            journeyHistory: [],
+            transcript: [],
+            toolCalls: [],
+            bookingCompleted: false,
+          },
+          ...prev,
+        ];
+      });
     } else if (evt.event_type === "call.ended" && callId) {
       setCalls((prev) =>
         prev.map((c) =>
@@ -172,28 +178,33 @@ export function App() {
         typeof evt.payload.escalation_id === "string"
           ? evt.payload.escalation_id
           : evt.event_id;
-      setEscalations((prev) => [
-        {
-          id: escId,
-          callRef: callId ?? "UNKNOWN",
-          reason:
-            typeof evt.payload.reason_code === "string"
-              ? evt.payload.reason_code
-              : "ESCALATION",
-          urgencyClassification:
-            typeof evt.payload.severity === "string" ? evt.payload.severity : "HIGH",
-          callSummary:
-            typeof evt.payload.summary === "string"
-              ? evt.payload.summary
-              : "Escalation event received",
-          verifiedPatientInfo: null,
-          completedActions: [],
-          handoffStatus: "queued",
-          assignedStaff: null,
-          createdAt: evt.occurred_at,
-        },
-        ...prev,
-      ]);
+      setEscalations((prev) => {
+        if (prev.some((e) => e.id === escId)) {
+          return prev;
+        }
+        return [
+          {
+            id: escId,
+            callRef: callId ?? "UNKNOWN",
+            reason:
+              typeof evt.payload.reason_code === "string"
+                ? evt.payload.reason_code
+                : "ESCALATION",
+            urgencyClassification:
+              typeof evt.payload.severity === "string" ? evt.payload.severity : "HIGH",
+            callSummary:
+              typeof evt.payload.summary === "string"
+                ? evt.payload.summary
+                : "Escalation event received",
+            verifiedPatientInfo: null,
+            completedActions: [],
+            handoffStatus: "queued",
+            assignedStaff: null,
+            createdAt: evt.occurred_at,
+          },
+          ...prev,
+        ];
+      });
     } else if (evt.event_type === "escalation.resolved") {
       const escId =
         typeof evt.payload.escalation_id === "string" ? evt.payload.escalation_id : "";
@@ -251,13 +262,30 @@ export function App() {
   );
 
   async function handleAcknowledge(escalationId: string) {
+    setActionError(null);
     try {
       await api.acknowledgeEscalation(escalationId, "Supervisor On-Duty");
       const snap = await api.fetchSnapshot();
       setEscalations(snap.escalations);
       setAuditLogs(snap.auditLogs);
     } catch (err: unknown) {
-      setError(err instanceof Error ? err.message : "Failed to acknowledge escalation");
+      setActionError(err instanceof Error ? err.message : "Failed to acknowledge escalation");
+    }
+  }
+
+  async function handleResolve(escalationId: string) {
+    setActionError(null);
+    try {
+      await api.resolveEscalation(
+        escalationId,
+        "Supervisor On-Duty",
+        "Handled and routed via Supervisor Console",
+      );
+      const snap = await api.fetchSnapshot();
+      setEscalations(snap.escalations);
+      setAuditLogs(snap.auditLogs);
+    } catch (err: unknown) {
+      setActionError(err instanceof Error ? err.message : "Failed to resolve escalation");
     }
   }
 
@@ -322,6 +350,11 @@ export function App() {
           </div>
         ) : (
           <>
+            {actionError && (
+              <div className="demo-banner" role="alert" style={{ marginBottom: 12 }}>
+                <strong>Action Error:</strong> {actionError}
+              </div>
+            )}
             <OverviewBar metrics={metrics} isDemoData={isDemoData} />
 
             {tab === "operations" && (
@@ -342,6 +375,7 @@ export function App() {
               <EscalationCentre
                 escalations={escalations}
                 onAcknowledge={handleAcknowledge}
+                onResolve={handleResolve}
               />
             )}
 

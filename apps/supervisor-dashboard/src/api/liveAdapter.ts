@@ -221,20 +221,38 @@ export class LiveSupervisorAdapter implements SupervisorApiClient, RealtimeEvent
     };
   }
 
-  async acknowledgeEscalation(escalationId: string, staffName: string): Promise<void> {
+  private async transitionEscalation(
+    escalationId: string,
+    action: "CLAIM" | "RESOLVE",
+    staffName: string,
+    resolutionNotes?: string,
+  ): Promise<void> {
     const res = await this.client.POST("/escalations/{escalation_id}/resolve", {
       params: {
         path: { escalation_id: escalationId },
         header: { "X-Hospital-ID": this.config.hospitalId },
       },
       body: {
-        action: "CLAIM",
+        action,
         staff_id: staffName,
+        ...(resolutionNotes ? { resolution_notes: resolutionNotes } : {}),
       },
     });
     if (res.error) {
       throw extractApiError(res.response.status, res.error);
     }
+  }
+
+  async acknowledgeEscalation(escalationId: string, staffName: string): Promise<void> {
+    await this.transitionEscalation(escalationId, "CLAIM", staffName);
+  }
+
+  async resolveEscalation(
+    escalationId: string,
+    staffName: string,
+    resolutionNotes?: string,
+  ): Promise<void> {
+    await this.transitionEscalation(escalationId, "RESOLVE", staffName, resolutionNotes);
   }
 
   connect(

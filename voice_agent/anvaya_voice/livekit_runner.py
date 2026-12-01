@@ -15,7 +15,7 @@ from dataclasses import dataclass
 
 from anvaya_voice.config import ConfigurationError, VoiceAgentConfig
 from anvaya_voice.prompts.instructions import ANVAYA_SYSTEM_PROMPT
-from anvaya_voice.tools import AnvayaToolExecutor
+from anvaya_voice.tools import AnvayaToolExecutor, build_livekit_tool_handlers
 
 logger = logging.getLogger("anvaya_voice.livekit")
 
@@ -94,50 +94,26 @@ def run_livekit_worker(config: VoiceAgentConfig | None = None) -> None:
         await ctx.connect()
         backend = build_backend_client(cfg)
         executor = AnvayaToolExecutor(backend=backend, session_id=str(ctx.room.name))
+        init_res = await executor.initialize_call(external_call_sid=str(ctx.room.name))
+        if not init_res.accepted:
+            logger.warning("livekit_call_init_failed status=%s", init_res.status_label)
 
-        @agents.function_tool
-        async def evaluate_safety(utterance: str) -> dict:
-            """Run deterministic backend safety evaluation before any routine workflow."""
-            res = await executor.evaluate_turn_safety(utterance)
-            return {
-                "decision": res.decision,
-                "reason": res.reason,
-                "urgency_classification": res.urgency_classification,
-                "approved_escalation_message": res.approved_escalation_message,
-            }
+        tools = [agents.function_tool(fn) for fn in build_livekit_tool_handlers(executor)]
 
-        @agents.function_tool
-        async def check_slot_availability(department: str, preferred_date: str = "") -> dict:
-            """Check available appointment slots for a department and date (YYYY-MM-DD)."""
-            res = await executor.check_availability(
-                department=department,
-                preferred_date=preferred_date or None,
-            )
-            return {"accepted": res.accepted, "status": res.status_label, "message": res.message}
+        async def _cleanup_call() -> None:
+            try:
+                await executor.end_call(end_reason="COMPLETED", duration_seconds=0)
+            except Exception:
+                logger.warning("livekit_call_end_cleanup_failed", exc_info=True)
 
-        @agents.function_tool
-        async def lookup_hospital_knowledge(query: str) -> dict:
-            """Retrieve approved hospital policy, timings, or preparation instructions."""
-            res = await executor.lookup_knowledge(query=query)
-            return {"accepted": res.accepted, "status": res.status_label, "message": res.message}
-
-        @agents.function_tool
-        async def escalate_to_human_staff(reason: str, patient_request: str) -> dict:
-            """Transfer/escalate the call to human hospital staff with structured summary."""
-            res = await executor.escalate_to_human(reason=reason, patient_request=patient_request)
-            return {"accepted": res.accepted, "status": res.status_label, "message": res.message}
+        ctx.add_shutdown_callback(_cleanup_call)
 
         session = AgentSession(
             vad=silero.VAD.load(),
             stt=stt_plugin,
             llm=lk_google.LLM(model=spec.llm_model, api_key=cfg.gemini.api_key),
             tts=tts_plugin,
-            tools=[
-                evaluate_safety,
-                check_slot_availability,
-                lookup_hospital_knowledge,
-                escalate_to_human_staff,
-            ],
+            tools=tools,
             allow_interruptions=spec.allow_interruptions,
             min_endpointing_delay=spec.min_endpointing_delay,
             user_away_timeout=spec.silence_timeout_seconds,

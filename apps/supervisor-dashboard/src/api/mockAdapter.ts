@@ -293,6 +293,31 @@ export class MockSupervisorAdapter implements SupervisorApiClient, RealtimeEvent
     ];
   }
 
+  async resolveEscalation(
+    escalationId: string,
+    staffName: string,
+    resolutionNotes?: string,
+  ): Promise<void> {
+    this.escalations = this.escalations.map((item) =>
+      item.id === escalationId
+        ? { ...item, handoffStatus: "transferred", assignedStaff: staffName }
+        : item,
+    );
+    this.auditLogs = [
+      {
+        id: `AUD-${Date.now()}`,
+        timestamp: new Date().toTimeString().slice(0, 8),
+        callRef:
+          this.escalations.find((e) => e.id === escalationId)?.callRef ?? "UNKNOWN",
+        category: "escalation",
+        actor: "supervisor",
+        outcome: "success",
+        summary: `Escalation ${escalationId} resolved by ${staffName}${resolutionNotes ? `: ${resolutionNotes}` : ""} (demo mode).`,
+      },
+      ...this.auditLogs,
+    ];
+  }
+
   connect(
     onEvent: (event: DashboardEvent) => void,
     onStateChange: (state: ConnectionState) => void,
