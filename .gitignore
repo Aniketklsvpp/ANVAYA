@@ -44,6 +44,8 @@ yarn-error.log*
 pnpm-debug.log*
 apps/supervisor-dashboard/dist/
 apps/supervisor-dashboard/.vite/
+apps/supervisor-dashboard/test-results/
+apps/supervisor-dashboard/playwright-report/
 
 # Local Databases & Logs
 *.db
