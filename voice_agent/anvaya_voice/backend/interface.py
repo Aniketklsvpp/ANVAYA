@@ -22,6 +22,22 @@ class SlotAvailabilityQuery:
     department: str
     preferred_date: str | None = None
     doctor_name: str | None = None
+    department_id: str | None = None
+    doctor_id: str | None = None
+    consultation_type: str | None = None
+
+
+@dataclass(frozen=True)
+class AvailableSlot:
+    """Typed appointment slot preserving slot_id and consultation_type together."""
+
+    slot_id: str
+    consultation_type: str | None = None
+    doctor_name: str = ""
+    department_name: str = ""
+    start_time: str = ""
+    end_time: str = ""
+    available: bool = True
 
 
 @dataclass(frozen=True)

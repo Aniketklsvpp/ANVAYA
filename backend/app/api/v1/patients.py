@@ -13,6 +13,7 @@ from app.core.dependencies import (
     get_required_verified_patient,
     get_service_principal,
     get_tenant_context,
+    require_scopes,
 )
 from app.core.security import ServicePrincipal
 from app.database.session import get_db_session
@@ -47,7 +48,11 @@ async def lookup_patient_candidate(
     )
 
 
-@router.post("/verification/start", response_model=StartVerificationResponse)
+@router.post(
+    "/verification/start",
+    response_model=StartVerificationResponse,
+    dependencies=[Depends(require_scopes("patients:verify"))],
+)
 async def start_patient_verification(
     request: Request,
     payload: StartVerificationRequest,
@@ -72,7 +77,11 @@ async def start_patient_verification(
     return JSONResponse(status_code=status_code, content=body)
 
 
-@router.post("/verification/verify", response_model=VerifyChallengeResponse)
+@router.post(
+    "/verification/verify",
+    response_model=VerifyChallengeResponse,
+    dependencies=[Depends(require_scopes("patients:verify"))],
+)
 async def verify_patient_challenge(
     payload: VerifyChallengeRequest,
     tenant: TenantContext = Depends(get_tenant_context),
@@ -104,7 +113,12 @@ async def get_verified_patient(
     )
 
 
-@router.post("", response_model=RegisterPatientResponse, status_code=status.HTTP_201_CREATED)
+@router.post(
+    "",
+    response_model=RegisterPatientResponse,
+    status_code=status.HTTP_201_CREATED,
+    dependencies=[Depends(require_scopes("patients:write"))],
+)
 async def register_patient(
     payload: RegisterPatientRequest,
     tenant: TenantContext = Depends(get_tenant_context),

@@ -11,6 +11,7 @@ from app.core.dependencies import (
     get_service_principal,
     get_tenant_context,
     require_roles,
+    require_scopes,
 )
 from app.core.security import ServicePrincipal
 from app.dashboard.events import default_event_broker
@@ -60,7 +61,11 @@ async def get_escalation(
     )
 
 
-@router.post("/{escalation_id}/resolve", response_model=EscalationResponse)
+@router.post(
+    "/{escalation_id}/resolve",
+    response_model=EscalationResponse,
+    dependencies=[Depends(require_scopes("supervisor:write"))],
+)
 async def resolve_escalation(
     request: Request,
     escalation_id: UUID,

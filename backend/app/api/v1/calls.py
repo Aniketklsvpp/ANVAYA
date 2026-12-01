@@ -7,7 +7,12 @@ from fastapi.responses import JSONResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.calls import service as call_service
-from app.core.dependencies import TenantContext, get_service_principal, get_tenant_context
+from app.core.dependencies import (
+    TenantContext,
+    get_service_principal,
+    get_tenant_context,
+    require_scopes,
+)
 from app.core.security import ServicePrincipal
 from app.database.session import get_db_session
 from app.schemas.calls import CallSessionResponse, EndCallRequest, StartCallRequest
@@ -15,7 +20,12 @@ from app.schemas.calls import CallSessionResponse, EndCallRequest, StartCallRequ
 router = APIRouter(prefix="/calls", tags=["Calls"])
 
 
-@router.post("", response_model=CallSessionResponse, status_code=status.HTTP_201_CREATED)
+@router.post(
+    "",
+    response_model=CallSessionResponse,
+    status_code=status.HTTP_201_CREATED,
+    dependencies=[Depends(require_scopes("calls:write"))],
+)
 async def start_call_session(
     payload: StartCallRequest,
     tenant: TenantContext = Depends(get_tenant_context),
@@ -49,7 +59,11 @@ async def get_call_session(
     )
 
 
-@router.post("/{call_id}/end", response_model=CallSessionResponse)
+@router.post(
+    "/{call_id}/end",
+    response_model=CallSessionResponse,
+    dependencies=[Depends(require_scopes("calls:write"))],
+)
 async def end_call_session(
     call_id: UUID,
     payload: EndCallRequest,
