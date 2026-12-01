@@ -1,0 +1,15 @@
+from enum import StrEnum
+
+class SafetyTriggeredRuleCategory(StrEnum):
+    ANAPHYLAXIS = "ANAPHYLAXIS"
+    CARDIAC = "CARDIAC"
+    EXPLICIT_HUMAN_REQUEST = "EXPLICIT_HUMAN_REQUEST"
+    NEUROLOGICAL = "NEUROLOGICAL"
+    PEDIATRIC_URGENT = "PEDIATRIC_URGENT"
+    RESPIRATORY = "RESPIRATORY"
+    SELF_HARM = "SELF_HARM"
+    TRAUMA_BLEEDING = "TRAUMA_BLEEDING"
+    VERIFICATION_LOCKOUT = "VERIFICATION_LOCKOUT"
+
+    def __str__(self) -> str:
+        return str(self.value)

@@ -1,0 +1,12 @@
+from enum import StrEnum
+
+class NotificationRequestTemplateCode(StrEnum):
+    APPOINTMENT_CANCELLED = "APPOINTMENT_CANCELLED"
+    APPOINTMENT_CONFIRMED = "APPOINTMENT_CONFIRMED"
+    APPOINTMENT_RESCHEDULED = "APPOINTMENT_RESCHEDULED"
+    ESCALATION_CALLBACK = "ESCALATION_CALLBACK"
+    PREP_REMINDER = "PREP_REMINDER"
+    QUEUE_ALERT = "QUEUE_ALERT"
+
+    def __str__(self) -> str:
+        return str(self.value)
