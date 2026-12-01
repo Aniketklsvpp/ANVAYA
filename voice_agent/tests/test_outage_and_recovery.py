@@ -80,9 +80,9 @@ def test_backend_unavailable_and_timeout_raise_without_false_booking() -> None:
     def timeout_err(_req: httpx2.Request) -> httpx2.Response:
         raise httpx2.ReadTimeout("Backend timed out")
 
-    for err_fn, exc_cls in (
-        (connect_err, httpx2.ConnectError),
-        (timeout_err, httpx2.ReadTimeout),
+    for err_fn, expected_status in (
+        (connect_err, "BACKEND_UNAVAILABLE"),
+        (timeout_err, "BACKEND_TIMEOUT"),
     ):
         adapter = OpenAPIBackendAdapter(
             BackendConfig(
@@ -101,19 +101,22 @@ def test_backend_unavailable_and_timeout_raise_without_false_booking() -> None:
         adapter.verification_token = "vt_active"
         adapter.verified_call_id = UUID(CALL_ID)
 
-        with pytest.raises(exc_cls):
-            asyncio.run(
-                adapter.submit_confirmed_action(
-                    "book_appointment",
-                    {
-                        "call_id": CALL_ID,
-                        "journey_id": JOURNEY_ID,
-                        "patient_id": PATIENT_ID,
-                        "slot_id": SLOT_ID,
-                        "consultation_type": "IN_PERSON",
-                    },
-                )
+        res = asyncio.run(
+            adapter.submit_confirmed_action(
+                "book_appointment",
+                {
+                    "call_id": CALL_ID,
+                    "journey_id": JOURNEY_ID,
+                    "patient_id": PATIENT_ID,
+                    "slot_id": SLOT_ID,
+                    "consultation_type": "IN_PERSON",
+                },
             )
+        )
+        assert res.accepted is False
+        assert res.status_label == expected_status
+        assert res.is_mock is False
+        assert "appointment_id" not in res.details
 
 
 def test_duplicate_booking_disconnect_expiry_and_reconnection_fresh_verification() -> None:
