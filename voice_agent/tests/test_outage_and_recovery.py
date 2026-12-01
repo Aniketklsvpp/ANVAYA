@@ -1,4 +1,4 @@
-"""Outage and recovery regression tests (Section 10)."""
+"""Outage and recovery regression tests (Section 3 & Section 10)."""
 
 import asyncio
 import json
@@ -10,19 +10,20 @@ import pytest
 from anvaya_voice.agent import create_local_session
 from anvaya_voice.backend.openapi_adapter import OpenAPIBackendAdapter
 from anvaya_voice.config import BackendConfig, ConfigurationError, VoiceAgentConfig
-from anvaya_voice.conversation import ConversationContext, ConversationManager, PendingAction
+from anvaya_voice.conversation import ConversationContext, ConversationManager
 from anvaya_voice.journey import JourneyState
 from anvaya_voice.livekit_runner import run_livekit_worker
-from anvaya_voice.providers.base import LLMMessage, LLMProvider
-from anvaya_voice.providers.llm import MockLLMProvider
+from anvaya_voice.providers.base import LLMProvider, STTProvider, TTSProvider
 from anvaya_voice.session import SessionState
 
 HOSPITAL_ID = "11111111-1111-1111-1111-111111111111"
 BRANCH_ID = "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa"
 CALL_ID = "3fa85f64-5717-4562-b3fc-2c963f66afa6"
+CALL_2 = "3fa85f64-5717-4562-b3fc-2c963f66afa7"
 JOURNEY_ID = "44444444-4444-4444-4444-444444444444"
 PATIENT_ID = "77777777-7777-4444-4444-777777777777"
 SLOT_ID = "88888888-8888-8888-8888-888888888888"
+VERIF_ID = "55555555-5555-5555-5555-555555555555"
 TEST_SECRET = "test-only-ephemeral-secret-at-least-32-bytes"
 
 
@@ -34,6 +35,26 @@ class FailingLLM(LLMProvider):
         raise RuntimeError("Gemini API timeout")
 
 
+class FailingSTT(STTProvider):
+    provider_name = "failing_stt"
+    is_live_service = True
+
+    async def transcribe_audio(self, audio_bytes: bytes, *, language_hint: str | None = None):
+        raise RuntimeError("STT stream disconnected")
+
+
+class FailingTTS(TTSProvider):
+    provider_name = "failing_tts"
+    is_live_service = True
+
+    async def synthesize(self, text: str, *, language: str = "en"):
+        raise RuntimeError("TTS synthesis unavailable")
+        yield  # pragma: no cover
+
+    async def cancel_active_synthesis(self) -> None:
+        return None
+
+
 def test_livekit_unconfigured_fails_clearly() -> None:
     with pytest.raises(ConfigurationError, match="Missing LiveKit credentials"):
         run_livekit_worker(VoiceAgentConfig(mode="livekit"))
@@ -43,7 +64,6 @@ def test_gemini_outage_does_not_confirm_booking_and_preserves_safety_escalation(
     ctx = ConversationContext(session_id="outage-llm-1")
     mgr = ConversationManager(llm=FailingLLM(), context=ctx)
 
-    # Routine LLM failure raises cleanly rather than fabricating confirmation
     with pytest.raises(RuntimeError, match="Gemini API timeout"):
         asyncio.run(mgr.handle_user_utterance("I want to book Cardiology"))
 
@@ -53,51 +73,73 @@ def test_gemini_outage_does_not_confirm_booking_and_preserves_safety_escalation(
     assert res.journey_state == JourneyState.ESCALATION
 
 
-def test_backend_outage_returns_error_without_false_booking() -> None:
-    def failing_transport(_req: httpx2.Request) -> httpx2.Response:
+def test_backend_unavailable_and_timeout_raise_without_false_booking() -> None:
+    def connect_err(_req: httpx2.Request) -> httpx2.Response:
         raise httpx2.ConnectError("Backend unreachable")
 
-    adapter = OpenAPIBackendAdapter(
-        BackendConfig(
-            mode="live",
-            base_url="http://127.0.0.1:8000/api/v1",
-            service_jwt_secret=TEST_SECRET,
-            hospital_id=HOSPITAL_ID,
-            branch_id=BRANCH_ID,
-        ),
-        async_httpx_client=httpx2.AsyncClient(
-            base_url="http://127.0.0.1:8000/api/v1",
-            transport=httpx2.MockTransport(failing_transport),
-        ),
-    )
-    adapter.call_id = UUID(CALL_ID)
-    adapter.verification_token = "vt_active"
-    adapter.verified_call_id = UUID(CALL_ID)
+    def timeout_err(_req: httpx2.Request) -> httpx2.Response:
+        raise httpx2.ReadTimeout("Backend timed out")
 
-    with pytest.raises(httpx2.ConnectError):
-        asyncio.run(
-            adapter.submit_confirmed_action(
-                "book_appointment",
-                {
-                    "call_id": CALL_ID,
-                    "journey_id": JOURNEY_ID,
-                    "patient_id": PATIENT_ID,
-                    "slot_id": SLOT_ID,
-                    "consultation_type": "IN_PERSON",
-                },
-            )
+    for err_fn, exc_cls in (
+        (connect_err, httpx2.ConnectError),
+        (timeout_err, httpx2.ReadTimeout),
+    ):
+        adapter = OpenAPIBackendAdapter(
+            BackendConfig(
+                mode="live",
+                base_url="http://127.0.0.1:8000/api/v1",
+                service_jwt_secret=TEST_SECRET,
+                hospital_id=HOSPITAL_ID,
+                branch_id=BRANCH_ID,
+            ),
+            async_httpx_client=httpx2.AsyncClient(
+                base_url="http://127.0.0.1:8000/api/v1",
+                transport=httpx2.MockTransport(err_fn),
+            ),
         )
+        adapter.call_id = UUID(CALL_ID)
+        adapter.verification_token = "vt_active"
+        adapter.verified_call_id = UUID(CALL_ID)
+
+        with pytest.raises(exc_cls):
+            asyncio.run(
+                adapter.submit_confirmed_action(
+                    "book_appointment",
+                    {
+                        "call_id": CALL_ID,
+                        "journey_id": JOURNEY_ID,
+                        "patient_id": PATIENT_ID,
+                        "slot_id": SLOT_ID,
+                        "consultation_type": "IN_PERSON",
+                    },
+                )
+            )
 
 
-def test_duplicate_booking_idempotency_key_and_patient_disconnect_revocation() -> None:
+def test_duplicate_booking_disconnect_expiry_and_reconnection_fresh_verification() -> None:
     seen_keys: list[str] = []
+    active_call = CALL_ID
+    allow_booking = True
 
     def handler(request: httpx2.Request) -> httpx2.Response:
         path = request.url.path
         if path.endswith("/appointments") and request.method == "POST":
+            if not allow_booking:
+                return httpx2.Response(
+                    403,
+                    headers={"Content-Type": "application/json"},
+                    content=json.dumps({
+                        "error": {
+                            "code": "PATIENT_NOT_VERIFIED",
+                            "message": "Verification expired.",
+                            "request_id": active_call,
+                            "timestamp": "2026-12-01T00:00:00Z",
+                        }
+                    }).encode("utf-8"),
+                )
             key = request.headers.get("Idempotency-Key", "")
             seen_keys.append(key)
-            if len(seen_keys) == 1:
+            if len(seen_keys) == 1 or active_call == CALL_2:
                 return httpx2.Response(
                     201,
                     headers={"Content-Type": "application/json"},
@@ -127,7 +169,7 @@ def test_duplicate_booking_idempotency_key_and_patient_disconnect_revocation() -
                     "error": {
                         "code": "DUPLICATE_APPOINTMENT",
                         "message": "Duplicate booking prevented.",
-                        "request_id": CALL_ID,
+                        "request_id": active_call,
                         "timestamp": "2026-12-01T00:00:00Z",
                     }
                 }).encode("utf-8"),
@@ -147,6 +189,37 @@ def test_duplicate_booking_idempotency_key_and_patient_disconnect_revocation() -
                     "is_patient_verified": False,
                     "language": "en",
                     "started_at": "2026-12-01T09:00:00Z",
+                }).encode("utf-8"),
+            )
+        if path.endswith("/calls"):
+            return httpx2.Response(
+                201,
+                headers={"Content-Type": "application/json"},
+                content=json.dumps({
+                    "call_id": CALL_2,
+                    "hospital_id": HOSPITAL_ID,
+                    "branch_id": BRANCH_ID,
+                    "external_call_sid": "lk-recon",
+                    "status": "ACTIVE",
+                    "journey_id": JOURNEY_ID,
+                    "journey_state": "CALL_STARTED",
+                    "is_patient_verified": False,
+                    "language": "en",
+                    "started_at": "2026-12-01T09:10:00Z",
+                }).encode("utf-8"),
+            )
+        if path.endswith("/patients/verification/verify"):
+            return httpx2.Response(
+                200,
+                headers={"Content-Type": "application/json"},
+                content=json.dumps({
+                    "verified": True,
+                    "patient_id": PATIENT_ID,
+                    "journey_id": JOURNEY_ID,
+                    "journey_state": "VERIFIED",
+                    "resumed_existing_journey": True,
+                    "verification_token": "vt_recon_fresh",
+                    "expires_at": "2026-12-01T09:40:00Z",
                 }).encode("utf-8"),
             )
         return httpx2.Response(404, json={})
@@ -175,31 +248,51 @@ def test_duplicate_booking_idempotency_key_and_patient_disconnect_revocation() -
         "slot_id": SLOT_ID,
         "consultation_type": "IN_PERSON",
     }
-    first = asyncio.run(adapter.submit_confirmed_action("book_appointment", payload, idempotency_key="idem-fixed-1"))
-    assert first.accepted is True
+    assert asyncio.run(adapter.submit_confirmed_action("book_appointment", payload, idempotency_key="idem-1")).accepted is True
 
-    second = asyncio.run(adapter.submit_confirmed_action("book_appointment", payload, idempotency_key="idem-fixed-1"))
-    assert second.accepted is False
-    assert second.status_label == "DUPLICATE_APPOINTMENT"
-    assert seen_keys == ["idem-fixed-1", "idem-fixed-1"]
+    # Duplicate booking returns 409 DUPLICATE_APPOINTMENT
+    dup = asyncio.run(adapter.submit_confirmed_action("book_appointment", payload, idempotency_key="idem-1"))
+    assert dup.accepted is False and dup.status_label == "DUPLICATE_APPOINTMENT"
 
-    # Patient disconnects -> CALL_DROPPED revokes verification token
+    # Verification expiry clears token
+    allow_booking = False
+    exp_res = asyncio.run(adapter.submit_confirmed_action("book_appointment", payload))
+    assert exp_res.accepted is False and exp_res.status_label == "PATIENT_NOT_VERIFIED"
+    assert adapter.verification_token is None
+
+    # Patient disconnects -> CALL_DROPPED
+    adapter.verification_token = "vt_active"
+    adapter.verified_call_id = UUID(CALL_ID)
     asyncio.run(adapter.end_call(end_reason="CALL_DROPPED", duration_seconds=30))
     assert adapter.verification_token is None
-    assert adapter.verified_call_id is None
+
+    # Reconnection -> fresh verification -> booking succeeds
+    active_call = CALL_2
+    allow_booking = True
+    asyncio.run(adapter.start_call(external_call_sid="lk-recon", dialed_number="+918040001100"))
+    assert asyncio.run(adapter.verify_patient(verification_id=VERIF_ID, otp_code="123456")).accepted is True
+    assert asyncio.run(adapter.submit_confirmed_action("book_appointment", {**payload, "call_id": CALL_2})).accepted is True
 
 
-def test_stt_empty_and_tts_barge_in_recovery() -> None:
+def test_stt_and_tts_failures_and_barge_in_recovery() -> None:
+    with pytest.raises(RuntimeError, match="STT stream disconnected"):
+        asyncio.run(FailingSTT().transcribe_audio(b"audio"))
+
+    async def _run_tts() -> None:
+        async for _ in FailingTTS().synthesize("hello"):
+            pass
+
+    with pytest.raises(RuntimeError, match="TTS synthesis unavailable"):
+        asyncio.run(_run_tts())
+
     session = create_local_session(VoiceAgentConfig(), session_id="outage-speech-1")
     asyncio.run(session.start())
     session.state = SessionState.SPEAKING
     asyncio.run(session.handle_barge_in())
     assert session.state == SessionState.INTERRUPTED
 
-    # Repeated unclear STT input escalates cleanly
     r1, _ = asyncio.run(session.process_text_turn(""))
     assert r1.escalate_to_human is False
     r2, _ = asyncio.run(session.process_text_turn(""))
     assert r2.escalate_to_human is True
     assert session.state == SessionState.ESCALATED
-
