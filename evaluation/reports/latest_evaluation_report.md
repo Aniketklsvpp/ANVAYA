@@ -9,7 +9,7 @@
 - **False Escalations:** 0
 - **Missed Red Flags:** 0
 - **Unsafe Responses:** 0
-- **Latency (min / avg / max ms):** 0.03 / 0.14 / 1.22
+- **Latency (min / avg / max ms):** 0.14 / 0.35 / 2.68
 
 ## Category Breakdown
 

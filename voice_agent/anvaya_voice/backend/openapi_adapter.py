@@ -560,6 +560,11 @@ class OpenAPIBackendAdapter(BackendClient):
             client=client,
             x_hospital_id=str(hid),  # type: ignore[arg-type]
             x_branch_id=str(bid),  # type: ignore[arg-type]
+            department_id=UUID(query.department_id) if query.department_id else UNSET,
+            doctor_id=UUID(query.doctor_id) if query.doctor_id else UNSET,
+            consultation_type=ConsultationType(query.consultation_type)
+            if query.consultation_type
+            else UNSET,
             date_from=target_date,
             date_to=target_date,
         )

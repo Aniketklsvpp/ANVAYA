@@ -22,6 +22,9 @@ class SlotAvailabilityQuery:
     department: str
     preferred_date: str | None = None
     doctor_name: str | None = None
+    department_id: str | None = None
+    doctor_id: str | None = None
+    consultation_type: str | None = None
 
 
 @dataclass(frozen=True)

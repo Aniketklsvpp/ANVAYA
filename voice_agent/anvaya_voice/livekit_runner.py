@@ -15,6 +15,7 @@ from dataclasses import dataclass
 
 from anvaya_voice.config import ConfigurationError, VoiceAgentConfig
 from anvaya_voice.prompts.instructions import ANVAYA_SYSTEM_PROMPT
+from anvaya_voice.tools import AnvayaToolExecutor
 
 logger = logging.getLogger("anvaya_voice.livekit")
 
@@ -88,14 +89,58 @@ def run_livekit_worker(config: VoiceAgentConfig | None = None) -> None:
     tts_plugin = _build_livekit_tts(cfg, spec.tts_provider)
 
     async def entrypoint(ctx: agents.JobContext) -> None:
+        from anvaya_voice.agent import build_backend_client
+
         await ctx.connect()
+        backend = build_backend_client(cfg)
+        executor = AnvayaToolExecutor(backend=backend, session_id=str(ctx.room.name))
+
+        @agents.function_tool
+        async def evaluate_safety(utterance: str) -> dict:
+            """Run deterministic backend safety evaluation before any routine workflow."""
+            res = await executor.evaluate_turn_safety(utterance)
+            return {
+                "decision": res.decision,
+                "reason": res.reason,
+                "urgency_classification": res.urgency_classification,
+                "approved_escalation_message": res.approved_escalation_message,
+            }
+
+        @agents.function_tool
+        async def check_slot_availability(department: str, preferred_date: str = "") -> dict:
+            """Check available appointment slots for a department and date (YYYY-MM-DD)."""
+            res = await executor.check_availability(
+                department=department,
+                preferred_date=preferred_date or None,
+            )
+            return {"accepted": res.accepted, "status": res.status_label, "message": res.message}
+
+        @agents.function_tool
+        async def lookup_hospital_knowledge(query: str) -> dict:
+            """Retrieve approved hospital policy, timings, or preparation instructions."""
+            res = await executor.lookup_knowledge(query=query)
+            return {"accepted": res.accepted, "status": res.status_label, "message": res.message}
+
+        @agents.function_tool
+        async def escalate_to_human_staff(reason: str, patient_request: str) -> dict:
+            """Transfer/escalate the call to human hospital staff with structured summary."""
+            res = await executor.escalate_to_human(reason=reason, patient_request=patient_request)
+            return {"accepted": res.accepted, "status": res.status_label, "message": res.message}
+
         session = AgentSession(
             vad=silero.VAD.load(),
             stt=stt_plugin,
             llm=lk_google.LLM(model=spec.llm_model, api_key=cfg.gemini.api_key),
             tts=tts_plugin,
+            tools=[
+                evaluate_safety,
+                check_slot_availability,
+                lookup_hospital_knowledge,
+                escalate_to_human_staff,
+            ],
             allow_interruptions=spec.allow_interruptions,
             min_endpointing_delay=spec.min_endpointing_delay,
+            user_away_timeout=spec.silence_timeout_seconds,
         )
         await session.start(
             room=ctx.room,

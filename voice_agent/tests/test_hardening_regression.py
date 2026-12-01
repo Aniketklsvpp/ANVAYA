@@ -164,10 +164,10 @@ def test_missing_consultation_metadata_never_defaults_to_in_person() -> None:
 def test_backend_consultation_mismatch_returns_clear_error() -> None:
     def handler(_req: httpx2.Request) -> httpx2.Response:
         return _json_resp(
-            422,
+            409,
             {
                 "error": {
-                    "code": "CONSULTATION_TYPE_MISMATCH",
+                    "code": "SLOT_TYPE_MISMATCH",
                     "message": "Slot requires DIAGNOSTIC_LAB, received IN_PERSON.",
                     "request_id": CALL_1,
                     "timestamp": "2026-12-01T00:00:00Z",
@@ -189,7 +189,7 @@ def test_backend_consultation_mismatch_returns_clear_error() -> None:
         )
     )
     assert res.accepted is False
-    assert res.status_label == "CONSULTATION_TYPE_MISMATCH"
+    assert res.status_label == "SLOT_TYPE_MISMATCH"
 
 
 def test_verification_revoked_on_end_call_and_blocked_across_calls() -> None:
@@ -326,8 +326,8 @@ def test_expired_token_response_clears_verification_for_recovery() -> None:
             403,
             {
                 "error": {
-                    "code": "VERIFICATION_TOKEN_EXPIRED",
-                    "message": "Verification token expired; please re-verify.",
+                    "code": "PATIENT_NOT_VERIFIED",
+                    "message": "Verification token expired or revoked; please re-verify.",
                     "request_id": CALL_1,
                     "timestamp": "2026-12-01T00:00:00Z",
                 }
@@ -348,6 +348,32 @@ def test_expired_token_response_clears_verification_for_recovery() -> None:
         )
     )
     assert res.accepted is False
-    assert res.status_label == "VERIFICATION_TOKEN_EXPIRED"
+    assert res.status_label == "PATIENT_NOT_VERIFIED"
     assert adapter.verification_token is None
     assert adapter.verified_call_id is None
+
+
+def test_voice_service_jwt_has_required_backend_scopes() -> None:
+    import jwt
+    from anvaya_voice.backend.auth import DEFAULT_VOICE_SCOPES, mint_service_jwt
+
+    for required in ("calls:write", "patients:verify", "patients:write", "appointments:write"):
+        assert required in DEFAULT_VOICE_SCOPES
+
+    tok = mint_service_jwt(
+        secret=TEST_SECRET,
+        hospital_id=HOSPITAL_ID,
+        branch_id=BRANCH_ID,
+        call_id=CALL_1,
+    )
+    claims = jwt.decode(
+        tok,
+        TEST_SECRET,
+        algorithms=["HS256"],
+        audience="anvaya-backend-api",
+        issuer="anvaya-voice-agent",
+    )
+    assert claims["role"] == "voice_agent"
+    assert claims["exp"] - claims["iat"] == 600
+    assert set(DEFAULT_VOICE_SCOPES).issubset(set(claims["scopes"]))
+
