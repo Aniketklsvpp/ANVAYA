@@ -50,6 +50,7 @@ apps/supervisor-dashboard/playwright-report/
 # Local Databases & Logs
 *.db
 *.sqlite3
+*.dump
 *.log
 logs/
 

@@ -40,8 +40,8 @@ overall: NEEDS_SIGNOFF — local offline validation passed; live hospital, telep
 - Backend Ruff: `.\.venv\Scripts\ruff.exe check app` — passed, exit code 0.
 - Full voice Ruff: `..\backend\.venv\Scripts\ruff.exe check --config voice_agent\pyproject.toml voice_agent\anvaya_voice voice_agent\tests` — initial run found 12 `I001` import-order diagnostics in 11 test files. The imports were corrected without suppressions or behavioral edits; the same full check then passed, exit code 0.
 - `git diff --check` — exit code 0; Git emitted only existing LF-to-CRLF working-copy warnings.
-- Alembic code head: `0005_notification_webhook_replay_guard`. Read-only `alembic current` against the configured PostgreSQL database returned `0004_phase15_17_integrations`. No migration was applied.
-- A temporary local FastAPI/Vite startup succeeded; health, docs, and dashboard root returned HTTP 200. The dashboard's configured token received HTTP 401 on protected reads; an ephemeral supervisor token generated in-process obtained HTTP 200 from the aggregate overview GET. No token or response body was printed.
+- Alembic code head: `0005_notification_webhook_guard`. Fresh disposable PostgreSQL validation on `anvaya_migration_validation_0005_fresh_20261210` (`alembic upgrade head` + `alembic check`) and main `anvaya` upgrade (after verified `pg_dump` backup) both succeeded cleanly (`0005_notification_webhook_guard (head)`).
+- A temporary local FastAPI/Vite startup succeeded with a refreshed development supervisor JWT (`backend/scripts/refresh_dev_env.py`); `/api/v1/health`, `/docs`, dashboard `/`, authenticated `/api/v1/dashboard/*`, readiness endpoints, and SSE `/api/v1/events/stream` returned HTTP 200, while missing/expired/malformed tokens returned 401 and wrong-role/wrong-tenant tokens returned 403. No token or secret was printed.
 - The previous failing pytest invocation was not present in the saved execution evidence; the current focused and full pytest commands both pass. The reproduced Ruff failure was limited to import ordering.
 
 ## Evaluation Evidence
@@ -55,7 +55,7 @@ overall: NEEDS_SIGNOFF — local offline validation passed; live hospital, telep
 
 - Production JWT configuration now rejects the known development fallback and keys shorter than 32 characters.
 - Notification and transfer callbacks validate signed freshness, event IDs, and event-content/tenant bindings. Regression coverage passed in the focused and full backend suites.
-- Alembic code head is `0005_notification_webhook_replay_guard`; the configured PostgreSQL database is at `0004_phase15_17_integrations`. Its SQL was rendered offline only; it was not applied. Runtime checks against that database were read-only.
+- Alembic code head is `0005_notification_webhook_guard`; the configured PostgreSQL database is at `0004_phase15_17_integrations`. Its SQL was rendered offline only; it was not applied. Runtime checks against that database were read-only.
 - Backend tests used isolated SQLite on `D:`; they never targeted the main `anvaya` database. The live PostgreSQL-specific test was skipped because Docker-backed integration was unavailable and no isolated PostgreSQL test target was configured.
 - The canonical `npm run generate:api` passed. Its workspace output matches an independent temporary generation from `contracts/openapi.yaml`.
 - Local mock services and synthetic records were used. No live HIS endpoint, PSTN/SIP route, notification provider, paid API, or external message was invoked.

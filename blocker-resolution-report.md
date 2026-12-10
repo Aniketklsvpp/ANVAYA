@@ -3,9 +3,87 @@
 Execution date: 2026-12-10
 Repository: `C:\ANVAYA`
 
-## Migration 0005 — Disposable PostgreSQL Validation
+## Consolidated Closure Update (2026-12-10)
 
-### Result: BLOCKED by administrator authentication
+- **Migration `0005_notification_webhook_guard` Fixed & Applied:** Revision ID shortened to 30 characters (`<= 32` stock `alembic_version.version_num`), validated from blank state on `anvaya_migration_validation_0005_fresh_20261210` without widening `alembic_version`, then safely applied to main `anvaya` after taking a verified `pg_dump` custom archive (`240` entries). Both `alembic current` and `alembic check` succeed (`0005_notification_webhook_guard (head)`). `anvaya_test` remains untouched.
+- **Dashboard Dev Token Refreshed Locally:** Expired `.env.local` supervisor JWT refreshed cleanly via `backend/scripts/refresh_dev_env.py` (`<= 1800s` TTL, dev-only guard); live FastAPI + Vite smoke check returned `200` on `/api/v1/health`, `/docs`, `/api/v1/dashboard/*`, `/api/v1/telephony/readiness`, `/api/v1/his/readiness`, `/api/v1/notifications/readiness`, and SSE `/api/v1/events/stream`.
+- **Remaining Local Blocker (`TEST_DATABASE_URL`):** `anvaya_user` lacks `CREATEDB`/`SUPERUSER` privileges, so creating a separate disposable PostgreSQL database for destructive `drop_all/create_all` pytest runs requires administrator credentials (`pgAdmin` / `postgres`).
+
+## Phase 21 — Migration 0005 Disposable PostgreSQL Validation
+
+### Result: Schema validation passed with a documented revision-length incompatibility
+
+- Branch / HEAD: `integration/full-stack` / `60f97a1a6eb4bb952c30ae878c61a0b12a293a4b`
+- Exact database: `anvaya_migration_validation_0005_20261210`
+- Database owner: `anvaya_user`
+- Connection role: `anvaya_user`
+- Pre-migration identity check: passed; correct database and role, owner verified, zero user tables, no revision table.
+- Starting revision: blank; the chain was successfully applied through `0004_phase15_17_integrations`.
+- Final revision: `0005_notification_webhook_replay_guard`.
+- The database is intentionally retained for user inspection; it has not been dropped.
+
+### Alembic revision-length issue
+
+A direct `alembic upgrade head` from the blank disposable database ran the chain but failed while recording the final revision: the revision string is 38 characters, while Alembic's default `alembic_version.version_num` column is `varchar(32)`. PostgreSQL transactional DDL rolled back that attempt completely; the target was verified to have zero tables afterward.
+
+For schema inspection only, the chain was then applied through 0004 on the same disposable database. After confirming the version column was Alembic's default length and the database was still the named disposable target, only that disposable database's `alembic_version.version_num` was widened to `varchar(64)`. Running `alembic upgrade head` then completed and reached 0005. No source or protected database was changed.
+
+This workaround validates the migration's schema operations, but does not remove the direct fresh-database upgrade incompatibility. That limitation remains a source-level migration-chain blocker requiring a separately approved implementation change.
+
+### Schema verification
+
+The resulting table `notification_webhook_events` has these non-null columns and no server-side defaults:
+
+- `id uuid`
+- `hospital_id uuid`
+- `notification_id uuid`
+- `provider_name varchar(64)`
+- `provider_event_id varchar(160)`
+- `payload_sha256 varchar(64)`
+- `received_at timestamp with time zone`
+
+Verified PostgreSQL constraints and indexes:
+
+- `pk_notification_webhook_events`: primary key on `id`
+- `fk_notification_webhook_events_hospital_id_hospitals`: foreign key to `hospitals(id)`, `ON DELETE RESTRICT`
+- `fk_notification_webhook_events_notification_id_notifications`: foreign key to `notifications(id)`, `ON DELETE CASCADE`
+- `uq_notification_webhook_provider_event`: unique `(hospital_id, provider_name, provider_event_id)`
+- `ix_notification_webhook_notification`: non-unique btree index on `notification_id`
+- No check constraints are defined by migration 0005.
+- The SQLAlchemy `NotificationWebhookEvent` model matches the migration's columns, uniqueness scope, and notification index. `received_at` has an application-side `utcnow` default, not a database server default.
+
+`alembic check` passed against the final disposable schema: no new upgrade operations detected.
+Alembic heads/history checks passed; 0005 is the single head and follows 0004.
+
+### Focused tests
+
+Five tests passed, zero failed, zero skipped. Test fixtures were inspected first. `TEST_DATABASE_URL` was unset, so destructive `drop_all/create_all` fixtures used per-test temporary SQLite databases and never touched the PostgreSQL migration database:
+
+- `test_whatsapp_cloud_api_sms_email_providers_with_mock_transport`
+- `test_consent_preferences_delivery_webhook_retry_and_triggers`
+- `test_livekit_configuration_does_not_claim_connectivity_or_provider_actions`
+- `test_telephony_readiness_and_signed_inbound_lifecycle`
+- `test_human_transfer_five_stage_lifecycle_and_isolation`
+
+Coverage includes signed/invalid/stale notification webhooks, repeated and conflicting provider events, persisted event deduplication, valid delivery-state transition, valid transfer-state transitions, callback freshness/signature, duplicate/conflicting transfer callbacks, and wrong tenant/call binding.
+
+These application tests used SQLite fixtures, not PostgreSQL-backed endpoint tests. PostgreSQL verification covered migration execution and actual schema inspection.
+
+### Protection and cleanup status
+
+- `anvaya` and `anvaya_test` remain untouched; final read-only revisions were unchanged from preflight (`anvaya`: `0004_phase15_17_integrations`; `anvaya_test`: no `alembic_version` table/revision).
+- No migration or destructive test fixture targeted either protected database.
+- No cleanup was requested in this run; the disposable database remains available for review.
+- `.env`, dashboard `.env.local`, and `voice_agent/.env` were not modified.
+- No credential values were printed or recorded. Alembic's built-in current-revision diagnostic emitted a password-masked connection target (the password was redacted by Alembic).
+- No source code, role privileges, or PostgreSQL authentication settings were changed.
+- No commit, push, reset, clean, stash, revert, or branch switch occurred.
+
+## Previous migration attempt — Before the disposable database was created
+
+### Historical result: BLOCKED by administrator authentication
+
+This records the earlier attempt before the user created the dedicated database. It is superseded by the Phase 21 validation above.
 
 The repository state was verified before this validation:
 

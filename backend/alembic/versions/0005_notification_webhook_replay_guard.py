@@ -1,6 +1,6 @@
 """Persist notification delivery webhook event IDs for replay protection.
 
-Revision ID: 0005_notification_webhook_replay_guard
+Revision ID: 0005_notification_webhook_guard
 Revises: 0004_phase15_17_integrations
 """
 
@@ -10,7 +10,7 @@ import sqlalchemy as sa
 
 from alembic import op
 
-revision: str = "0005_notification_webhook_replay_guard"
+revision: str = "0005_notification_webhook_guard"
 down_revision: str | Sequence[str] | None = "0004_phase15_17_integrations"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
