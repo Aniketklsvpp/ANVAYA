@@ -68,3 +68,17 @@ class EscalationRecord(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     assigned_staff_id: Mapped[str | None] = mapped_column(String(100), nullable=True)
     resolution_notes: Mapped[str | None] = mapped_column(String(2000), nullable=True)
     resolved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    transfer_state: Mapped[str] = mapped_column(
+        String(32), nullable=False, default="ESCALATION_CREATED"
+    )
+    transfer_destination_type: Mapped[str | None] = mapped_column(String(48), nullable=True)
+    transfer_target: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    transfer_provider_ref: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    transfer_failure_reason: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    staff_notified_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    transfer_requested_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    transfer_completed_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )

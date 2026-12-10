@@ -1,17 +1,17 @@
 """Tests for the canonical 15-state patient-journey alignment and transitions."""
 
 import asyncio
-import pytest
 
+import pytest
 from anvaya_voice.conversation import (
     ConversationContext,
     ConversationManager,
     PendingAction,
 )
 from anvaya_voice.journey import (
+    VALID_JOURNEY_TRANSITIONS,
     InvalidJourneyTransitionError,
     JourneyState,
-    VALID_JOURNEY_TRANSITIONS,
     validate_transition,
 )
 from anvaya_voice.providers.llm import MockLLMProvider

@@ -11,6 +11,8 @@ from app.common.enums import (
     EscalationReasonCode,
     EscalationStatus,
     SafetyRiskLevel,
+    TransferDestinationType,
+    TransferState,
 )
 
 
@@ -46,6 +48,11 @@ class EscalationResponse(BaseModel):
     resolution_notes: str | None = None
     created_at: datetime
     resolved_at: datetime | None = None
+    transfer_state: TransferState = TransferState.ESCALATION_CREATED
+    transfer_destination_type: TransferDestinationType | None = None
+    transfer_target: str | None = None
+    transfer_provider_ref: str | None = None
+    transfer_failure_reason: str | None = None
 
 
 class ResolveEscalationRequest(BaseModel):

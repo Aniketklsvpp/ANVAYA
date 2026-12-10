@@ -1,6 +1,6 @@
 """Health and database readiness endpoint."""
 
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 from fastapi import APIRouter, Request, status
 from fastapi.responses import JSONResponse
@@ -32,5 +32,5 @@ async def get_health(request: Request) -> HealthResponse | JSONResponse:
         status="ok",
         service=settings.app_name,
         version=settings.app_version,
-        timestamp=datetime.now(timezone.utc),
+        timestamp=datetime.now(UTC),
     )

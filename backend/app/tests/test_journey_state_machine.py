@@ -3,9 +3,11 @@
 from uuid import uuid4
 
 import pytest
+from sqlalchemy import func, select
 
 from app.common.enums import JourneyState
 from app.journey.state_machine import get_allowed_next_states, is_valid_transition
+from app.models.reliability import AuditLog
 from app.tests.conftest import assert_matches_openapi, make_supervisor_headers, make_voice_headers
 
 
@@ -19,7 +21,7 @@ def test_pure_state_machine_invariants():
 
 
 @pytest.mark.asyncio
-async def test_journey_transitions_disconnection_recovery_and_escalation(client, test_settings):
+async def test_journey_transitions_disconnection_recovery_and_escalation(client, test_settings, db_session):
     headers = make_voice_headers(test_settings)
     sup_headers = make_supervisor_headers(test_settings)
 
@@ -76,6 +78,36 @@ async def test_journey_transitions_disconnection_recovery_and_escalation(client,
     )
     assert r_end.status_code == 200
     assert r_end.json()["status"] == "DROPPED"
+
+    r_end_replay = await client.post(
+        f"/api/v1/calls/{call1['call_id']}/end",
+        headers=headers,
+        json={
+            "end_reason": "CALL_DROPPED",
+            "duration_seconds": 55,
+            "summary_note": "Dropped at slot selection",
+        },
+    )
+    assert r_end_replay.status_code == 200
+    assert r_end_replay.json()["ended_at"] == r_end.json()["ended_at"]
+
+    r_end_conflict = await client.post(
+        f"/api/v1/calls/{call1['call_id']}/end",
+        headers=headers,
+        json={
+            "end_reason": "CALLER_HANGUP",
+            "duration_seconds": 55,
+            "summary_note": "Dropped at slot selection",
+        },
+    )
+    assert r_end_conflict.status_code == 409
+    end_audit_count = await db_session.scalar(
+        select(func.count()).select_from(AuditLog).where(
+            AuditLog.resource_id == call1["call_id"],
+            AuditLog.action == "CALL_ENDED",
+        )
+    )
+    assert end_audit_count == 1
 
     # 2. Returning call 2: lookup & OTP verify -> resumes persisted APPOINTMENT_SELECTION journey!
     call2 = (

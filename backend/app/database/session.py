@@ -3,6 +3,7 @@
 from collections.abc import AsyncGenerator
 
 from sqlalchemy import text
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import (
     AsyncEngine,
     AsyncSession,
@@ -45,5 +46,5 @@ async def check_db_health(session_factory: async_sessionmaker[AsyncSession] = As
         async with session_factory() as session:
             await session.execute(text("SELECT 1"))
         return True
-    except Exception:
+    except (SQLAlchemyError, OSError):
         return False

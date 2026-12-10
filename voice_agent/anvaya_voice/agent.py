@@ -8,7 +8,7 @@ import uuid
 from anvaya_voice.backend.interface import BackendClient
 from anvaya_voice.backend.mock_client import MockBackendClient
 from anvaya_voice.backend.openapi_adapter import OpenAPIBackendAdapter
-from anvaya_voice.config import VoiceAgentConfig
+from anvaya_voice.config import ConfigurationError, VoiceAgentConfig
 from anvaya_voice.livekit_runner import run_livekit_worker as _run_livekit_worker
 from anvaya_voice.providers.factory import build_providers
 from anvaya_voice.session import VoiceSession
@@ -30,6 +30,11 @@ def create_local_session(
 ) -> VoiceSession:
     """Create a VoiceSession wired with configured providers and BackendClient."""
     cfg = config or VoiceAgentConfig.from_env()
+    if cfg.backend.mode == "live":
+        raise ConfigurationError(
+            "Local text simulation cannot create a PSTN call session. "
+            "Use the LiveKit worker for real call lifecycle integration."
+        )
     providers = build_providers(cfg, allow_mock_llm=True)
     backend = build_backend_client(cfg)
     return VoiceSession(

@@ -10,13 +10,23 @@ from anvaya_voice.providers.base import (
     TTSProvider,
 )
 from anvaya_voice.providers.factory import build_providers
-from anvaya_voice.providers.llm import GeminiLLMProvider, MockLLMProvider
-from anvaya_voice.providers.stt import DeepgramSTTProvider, GoogleSTTProvider, MockSTTProvider
+from anvaya_voice.providers.llm import (
+    GeminiLLMProvider,
+    MockLLMProvider,
+    OllamaLLMProvider,
+)
+from anvaya_voice.providers.stt import (
+    DeepgramSTTProvider,
+    FasterWhisperSTTProvider,
+    GoogleSTTProvider,
+    MockSTTProvider,
+)
 from anvaya_voice.providers.tts import (
     CartesiaTTSProvider,
     ElevenLabsTTSProvider,
     GoogleTTSProvider,
     MockTTSProvider,
+    WindowsSapiTTSProvider,
 )
 
 __all__ = [
@@ -28,14 +38,17 @@ __all__ = [
     "TTSAudioChunk",
     "TTSProvider",
     "GeminiLLMProvider",
+    "OllamaLLMProvider",
     "MockLLMProvider",
     "DeepgramSTTProvider",
+    "FasterWhisperSTTProvider",
     "GoogleSTTProvider",
     "MockSTTProvider",
     "CartesiaTTSProvider",
     "ElevenLabsTTSProvider",
     "GoogleTTSProvider",
     "MockTTSProvider",
+    "WindowsSapiTTSProvider",
     "build_providers",
 ]
 

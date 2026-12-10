@@ -1,18 +1,18 @@
 """Pytest fixtures: isolated async test DB, seeded demo data, JWTs, and OpenAPI schema assertions."""
 
+import os
 from collections.abc import AsyncGenerator
 from datetime import date, timedelta
-import os
 from pathlib import Path
 from uuid import UUID
 
-from httpx import ASGITransport, AsyncClient
-from openapi_schema_validator import OAS30Validator
 import pytest
 import pytest_asyncio
+import yaml
+from httpx import ASGITransport, AsyncClient
+from openapi_schema_validator import OAS30Validator
 from sqlalchemy import event
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
-import yaml
 
 from app.core.config import Settings
 from app.core.security import create_service_jwt
@@ -135,7 +135,17 @@ def make_voice_headers(
         role="voice_agent",
         hospital_id=token_hospital_id,
         branch_id=token_branch_id,
-        scopes=scopes or ["calls:write", "patients:verify", "patients:write", "appointments:write", "journeys:write"],
+        scopes=scopes or [
+            "calls:write",
+            "patients:lookup",
+            "patients:verify",
+            "patients:write",
+            "appointments:write",
+            "journeys:write",
+            "safety:evaluate",
+            "escalations:create",
+            "notifications:create",
+        ],
     )
     headers = {"Authorization": f"Bearer {jwt_token}"}
     if include_hospital_header:

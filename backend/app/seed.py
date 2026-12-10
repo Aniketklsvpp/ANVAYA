@@ -2,8 +2,9 @@
 
 import argparse
 import asyncio
-from datetime import date, datetime, time, timedelta, timezone
+from datetime import UTC, date, datetime, time, timedelta
 from uuid import UUID
+from zoneinfo import ZoneInfo
 
 from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -77,8 +78,8 @@ async def seed_demo_hospital(
     When `reset_demo=True`, restores seeded demo slots and Demo 2's returning-patient
     appointment baseline so live Demo 1 / Demo 2 / Demo 3 flows can be repeated cleanly.
     """
-    target_date = base_date or (datetime.now(timezone.utc).date() + timedelta(days=1))
-    ist_offset = timezone(timedelta(hours=5, minutes=30))
+    india_tz = ZoneInfo("Asia/Kolkata")
+    target_date = base_date or (datetime.now(india_tz).date() + timedelta(days=1))
 
     try:
         await _upsert_by_id(
@@ -235,7 +236,7 @@ async def seed_demo_hospital(
                 "preferred_language": "en",
                 "is_provisional": False,
                 "consent_recorded": True,
-                "consent_recorded_at": datetime.now(timezone.utc),
+                "consent_recorded_at": datetime.now(UTC),
             },
         )
         await _upsert_by_id(
@@ -254,7 +255,7 @@ async def seed_demo_hospital(
                 "preferred_language": "kn",
                 "is_provisional": True,
                 "consent_recorded": True,
-                "consent_recorded_at": datetime.now(timezone.utc),
+                "consent_recorded_at": datetime.now(UTC),
             },
         )
         await db.flush()
@@ -304,7 +305,7 @@ async def seed_demo_hospital(
 
         # Available & unavailable slots
         def _dt(hour: int, minute: int) -> datetime:
-            return datetime.combine(target_date, time(hour, minute), tzinfo=ist_offset).astimezone(timezone.utc)
+            return datetime.combine(target_date, time(hour, minute), tzinfo=india_tz).astimezone(UTC)
 
         slots = [
             (SLOT_RAO_1_ID, BRANCH_BGR_ID, DOC_RAO_ID, DEPT_CARD_ID, 10, 0, 10, 20, "10:00", ConsultationType.IN_PERSON, True),
@@ -373,7 +374,7 @@ async def seed_demo_hospital(
                     "Arrive 15 minutes before scheduled consultation.",
                 ],
                 "explicit_confirmation": True,
-                "confirmed_at": datetime.now(timezone.utc),
+                "confirmed_at": datetime.now(UTC),
             },
             overwrite=reset_demo,
         )
@@ -447,6 +448,7 @@ async def seed_demo_hospital(
                 "language": "en",
                 "content": "INTERNAL DRAFT: Unapproved experimental pricing schedule.",
                 "is_approved": False,
+                "status": "PENDING_APPROVAL",
             },
         )
 
@@ -505,7 +507,7 @@ async def seed_demo_hospital(
                 "test_name": "Lipid Profile",
                 "category": "PATHOLOGY",
                 "status": "READY_FOR_PICKUP",
-                "expected_ready_at": datetime.now(timezone.utc),
+                "expected_ready_at": datetime.now(UTC),
                 "pickup_location": "Ground Floor Diagnostics Counter 2",
             },
         )

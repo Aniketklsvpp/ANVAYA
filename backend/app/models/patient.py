@@ -3,7 +3,17 @@
 from datetime import datetime
 from uuid import UUID
 
-from sqlalchemy import Boolean, Date, DateTime, ForeignKey, Index, Integer, String, UniqueConstraint, Uuid
+from sqlalchemy import (
+    Boolean,
+    Date,
+    DateTime,
+    ForeignKey,
+    Index,
+    Integer,
+    String,
+    UniqueConstraint,
+    Uuid,
+)
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.database.base import Base, TimestampMixin, UUIDPrimaryKeyMixin
@@ -33,6 +43,12 @@ class Patient(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     is_provisional: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     consent_recorded: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     consent_recorded_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    consent_source: Mapped[str | None] = mapped_column(String(48), nullable=True)
+    preferred_channel: Mapped[str] = mapped_column(String(24), nullable=False, default="SMS")
+    sms_opt_in: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    whatsapp_opt_in: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    email_opt_in: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    opted_out_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
 
 class PatientIdentifier(UUIDPrimaryKeyMixin, TimestampMixin, Base):

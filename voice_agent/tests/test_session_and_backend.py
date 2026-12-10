@@ -1,14 +1,15 @@
 """Tests for VoiceSession lifecycle, barge-in handling, and MockBackendClient."""
 
 import asyncio
-import pytest
 
+import pytest
 from anvaya_voice.agent import create_local_session, run_livekit_worker
 from anvaya_voice.backend import HandoffSummary, JourneyState, MockBackendClient
-from anvaya_voice.config import ConfigurationError, VoiceAgentConfig
+from anvaya_voice.backend.interface import BackendOperationResult
+from anvaya_voice.config import BackendConfig, ConfigurationError, VoiceAgentConfig
 from anvaya_voice.conversation import ConversationTopic, PendingAction
 from anvaya_voice.providers.tts import MockTTSProvider
-from anvaya_voice.session import SessionState
+from anvaya_voice.session import CallInitializationError, SessionState
 
 
 def test_session_start_barge_in_and_confirmed_action() -> None:
@@ -89,3 +90,41 @@ def test_livekit_worker_fails_clearly_without_credentials() -> None:
     cfg = VoiceAgentConfig()
     with pytest.raises(ConfigurationError, match="Missing LiveKit credentials"):
         run_livekit_worker(cfg)
+
+
+def test_local_text_simulation_cannot_create_a_live_pstn_call() -> None:
+    cfg = VoiceAgentConfig(
+        backend=BackendConfig(
+            mode="live",
+            base_url="http://127.0.0.1:8000/api/v1",
+            service_jwt_secret="test-only-secret-at-least-32-bytes",
+        )
+    )
+    with pytest.raises(ConfigurationError, match="cannot create a PSTN call session"):
+        create_local_session(cfg)
+
+
+def test_live_call_start_rejection_does_not_greet_or_leave_session_active() -> None:
+    class _RejectedResolverBackend:
+        is_mock_client = False
+        hospital_id = None
+        dialed_number = "+918040001100"
+        call_id = None
+
+        async def resolve_hospital_context(self, *, did_number: str):
+            return BackendOperationResult(
+                accepted=False,
+                status_label="UNKNOWN_TENANT",
+                message="Routing rejected",
+            )
+
+        async def start_call(self, **kwargs):
+            raise AssertionError("Call start must not follow rejected routing.")
+
+    session = create_local_session(VoiceAgentConfig(), session_id="rejected-call")
+    session.backend = _RejectedResolverBackend()
+
+    with pytest.raises(CallInitializationError, match="UNKNOWN_TENANT"):
+        asyncio.run(session.start())
+    assert session.state == SessionState.CLOSED
+    assert session.tts.cancelled_count == 0

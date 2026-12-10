@@ -1,4 +1,4 @@
-"""API v1 router aggregation across all 36 OpenAPI operations."""
+"""API v1 router aggregation across all OpenAPI operations."""
 
 from fastapi import APIRouter
 
@@ -9,6 +9,7 @@ from app.api.v1 import (
     discovery,
     escalations,
     health,
+    his,
     hospitals,
     journeys,
     knowledge,
@@ -16,6 +17,7 @@ from app.api.v1 import (
     operations,
     patients,
     safety,
+    telephony,
 )
 
 api_v1_router = APIRouter()
@@ -32,3 +34,5 @@ api_v1_router.include_router(escalations.router)
 api_v1_router.include_router(operations.router)
 api_v1_router.include_router(notifications.router)
 api_v1_router.include_router(dashboard.router)
+api_v1_router.include_router(telephony.router)
+api_v1_router.include_router(his.router)

@@ -7,8 +7,9 @@ from uuid import uuid4
 import pytest
 from sqlalchemy import select
 
+from app.models.events import RealtimeEventRecord
 from app.models.reliability import AuditLog
-from app.seed import BRANCH_BGR_ID, PATIENT_RETURNING_ID, SLOT_RAO_1_ID, SLOT_RAO_2_ID
+from app.seed import PATIENT_RETURNING_ID, SLOT_IYER_1_ID, SLOT_RAO_1_ID, SLOT_RAO_2_ID
 from app.tests.conftest import assert_matches_openapi, make_voice_headers
 
 
@@ -113,6 +114,21 @@ async def test_availability_booking_safeguards_reschedule_and_cancel(client, tes
     assert r_book2.status_code == 201
     assert r_book2.json()["appointment_id"] == appt["appointment_id"]
 
+    # A branch-BGR appointment cannot be rescheduled into a branch-WFD slot.
+    r_cross_branch = await client.post(
+        f"/api/v1/appointments/{appt['appointment_id']}/reschedule",
+        headers={**v_headers, "Idempotency-Key": f"idem-{uuid4().hex}"},
+        json={
+            "call_id": call["call_id"],
+            "journey_id": ver["journey_id"],
+            "new_slot_id": str(SLOT_IYER_1_ID),
+            "reason": "Cross-branch slot must be rejected",
+            "explicit_confirmation": True,
+        },
+    )
+    assert r_cross_branch.status_code == 404
+    assert r_cross_branch.json()["error"]["code"] == "RESOURCE_NOT_FOUND"
+
     # Reschedule to SLOT_RAO_2_ID
     r_resched = await client.post(
         f"/api/v1/appointments/{appt['appointment_id']}/reschedule",
@@ -165,6 +181,21 @@ async def test_availability_booking_safeguards_reschedule_and_cancel(client, tes
         ).scalars().all()
     }
     assert {"APPOINTMENT_BOOKED", "APPOINTMENT_RESCHEDULED", "APPOINTMENT_CANCELLED"}.issubset(actions)
+    appointment_events = (
+        await db_session.execute(
+            select(RealtimeEventRecord).where(
+                RealtimeEventRecord.event_type.in_(
+                    {"appointment.booked", "appointment.rescheduled", "appointment.cancelled"}
+                )
+            )
+        )
+    ).scalars().all()
+    event_call_ids = {
+        event.payload["call_id"]
+        for event in appointment_events
+        if event.payload.get("appointment_id") == appt["appointment_id"]
+    }
+    assert event_call_ids == {call["call_id"]}
 
 
 @pytest.mark.asyncio

@@ -4,8 +4,23 @@ from __future__ import annotations
 
 import json
 import logging
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import Any
+
+_SENSITIVE_KEY_MARKERS = (
+    "token",
+    "secret",
+    "password",
+    "otp",
+    "authorization",
+    "transcript",
+    "utterance",
+    "patient_request",
+    "full_name",
+    "phone",
+    "caller_number",
+    "email",
+)
 
 
 def get_structured_logger(name: str) -> logging.Logger:
@@ -20,12 +35,19 @@ def log_event(
     level: int = logging.INFO,
     **fields: Any,
 ) -> None:
-    """Emit a structured JSON log line without leaking secrets."""
+    """Emit a structured JSON log line without leaking secrets or PHI."""
+    sanitized: dict[str, Any] = {}
+    for key, value in fields.items():
+        lowered = key.lower()
+        if any(marker in lowered for marker in _SENSITIVE_KEY_MARKERS):
+            sanitized[key] = "[REDACTED]"
+        else:
+            sanitized[key] = value
     payload = {
-        "ts": datetime.now(timezone.utc).isoformat(),
+        "ts": datetime.now(UTC).isoformat(),
         "event": event,
         "session_id": session_id,
-        **fields,
+        **sanitized,
     }
     logger.log(level, json.dumps(payload, default=str))
 

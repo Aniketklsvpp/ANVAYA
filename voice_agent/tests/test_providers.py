@@ -1,8 +1,10 @@
 """Tests for provider abstractions, environment config, and mock boundaries."""
 
 import asyncio
-import pytest
+import math
+from types import SimpleNamespace
 
+import pytest
 from anvaya_voice.config import ConfigurationError, VoiceAgentConfig
 from anvaya_voice.providers import (
     CartesiaTTSProvider,
@@ -61,4 +63,39 @@ def test_build_providers_defaults_to_local_mocks(monkeypatch: pytest.MonkeyPatch
     assert isinstance(bundle.stt, MockSTTProvider)
     assert isinstance(bundle.tts, MockTTSProvider)
     assert isinstance(bundle.llm, MockLLMProvider)
+
+
+def test_faster_whisper_exposes_transcription_quality_for_uncertainty_gate(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from anvaya_voice.providers import stt as stt_module
+    from anvaya_voice.providers.stt import FasterWhisperSTTProvider
+
+    class _Model:
+        def transcribe(self, audio, **kwargs):
+            return (
+                [SimpleNamespace(text=" synthetic transcript ", avg_logprob=-2.0)],
+                SimpleNamespace(language="hi"),
+            )
+
+    provider = object.__new__(FasterWhisperSTTProvider)
+    provider._load_model = lambda: _Model()
+    monkeypatch.setattr(
+        stt_module,
+        "_wav_bytes_to_float32_16k_mono",
+        lambda audio_bytes: object(),
+    )
+
+    text, language, confidence = provider._transcribe_sync(b"synthetic audio", None)
+
+    assert text == "synthetic transcript"
+    assert language == "hi"
+    assert confidence == pytest.approx(math.exp(-2.0))
+
+
+def test_faster_whisper_rejects_english_only_model_for_multilingual_calls() -> None:
+    from anvaya_voice.providers.stt import FasterWhisperSTTProvider
+
+    with pytest.raises(ConfigurationError, match="English-only"):
+        FasterWhisperSTTProvider(model_name="small.en")
 

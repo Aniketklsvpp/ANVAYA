@@ -2,10 +2,47 @@
 
 from __future__ import annotations
 
-from typing import Sequence
+import ipaddress
+from collections.abc import Sequence
+from urllib.parse import urlsplit
 
-from anvaya_voice.config import ConfigurationError
+import httpx
+
+from anvaya_voice.config import ConfigurationError, LLMConfig
 from anvaya_voice.providers.base import LLMMessage, LLMProvider, LLMResponse
+
+
+def validate_local_ollama_config(config: LLMConfig) -> str:
+    """Return a loopback-only Ollama base URL, rejecting accidental remote use."""
+    parsed = urlsplit(config.local_base_url)
+    try:
+        port = parsed.port
+    except ValueError as exc:
+        raise ConfigurationError("ANVAYA_LOCAL_LLM_BASE_URL has an invalid port.") from exc
+    try:
+        is_loopback = ipaddress.ip_address(parsed.hostname or "").is_loopback
+    except ValueError:
+        is_loopback = False
+    if (
+        parsed.scheme != "http"
+        or not is_loopback
+        or parsed.username is not None
+        or parsed.password is not None
+        or parsed.path not in {"", "/"}
+        or (port is not None and not 1 <= port <= 65_535)
+        or parsed.query
+        or parsed.fragment
+    ):
+        raise ConfigurationError(
+            "The local Ollama endpoint must be an HTTP loopback URL without credentials or a path."
+        )
+    if not config.local_model.strip():
+        raise ConfigurationError("ANVAYA_LOCAL_LLM_MODEL must be configured for Ollama.")
+    if not 0 < config.local_timeout_seconds <= 600:
+        raise ConfigurationError(
+            "ANVAYA_LOCAL_LLM_TIMEOUT_SECONDS must be between 1 and 600."
+        )
+    return config.local_base_url.rstrip("/")
 
 
 class MockLLMProvider(LLMProvider):
@@ -93,6 +130,72 @@ class GeminiLLMProvider(LLMProvider):
         )
         return LLMResponse(
             text=(response.text or "").strip(),
+            model=self._model,
+            finish_reason="stop",
+            is_mock=False,
+        )
+
+
+class OllamaLLMProvider(LLMProvider):
+    """Non-streaming local Ollama adapter for the isolated VoiceSession harness."""
+
+    provider_name = "ollama_local"
+    is_live_service = False
+
+    def __init__(self, config: LLMConfig) -> None:
+        self._base_url = validate_local_ollama_config(config)
+        self._model = config.local_model
+        self._timeout_seconds = config.local_timeout_seconds
+
+    async def generate(
+        self,
+        messages: Sequence[LLMMessage],
+        *,
+        system_instruction: str = "",
+        temperature: float = 0.3,
+    ) -> LLMResponse:
+        chat_messages: list[dict[str, str]] = []
+        if system_instruction:
+            chat_messages.append({"role": "system", "content": system_instruction})
+        chat_messages.extend(
+            {"role": message.role, "content": message.content}
+            for message in messages
+            if message.role in {"system", "user", "assistant"}
+        )
+        if not chat_messages:
+            raise ValueError("Ollama generation requires at least one text message.")
+
+        try:
+            async with httpx.AsyncClient(timeout=self._timeout_seconds) as client:
+                response = await client.post(
+                    f"{self._base_url}/api/chat",
+                    json={
+                        "model": self._model,
+                        "stream": False,
+                        "keep_alive": "10m",
+                        "options": {"temperature": temperature},
+                        "messages": chat_messages,
+                    },
+                )
+                response.raise_for_status()
+                body = response.json()
+        except httpx.TimeoutException as exc:
+            raise RuntimeError("The local Ollama request timed out.") from exc
+        except httpx.HTTPStatusError as exc:
+            raise RuntimeError(
+                f"The local Ollama request failed with HTTP {exc.response.status_code}."
+            ) from exc
+        except (httpx.HTTPError, ValueError) as exc:
+            raise RuntimeError(
+                f"The local Ollama request failed ({type(exc).__name__})."
+            ) from exc
+
+        message = body.get("message") if isinstance(body, dict) else None
+        content = message.get("content") if isinstance(message, dict) else None
+        if not isinstance(content, str) or not content.strip():
+            raise RuntimeError("The local Ollama response did not contain text.")
+        return LLMResponse(
+            text=content.strip(),
             model=self._model,
             finish_reason="stop",
             is_mock=False,

@@ -15,6 +15,8 @@ from app.common.enums import (
     JourneyState,
     RealtimeEventType,
     SafetyRiskLevel,
+    TransferDestinationType,
+    TransferState,
 )
 from app.core.exceptions import AppError
 from app.core.idempotency import IdempotencyService, compute_request_hash
@@ -61,6 +63,15 @@ def to_escalation_response(esc: EscalationRecord) -> EscalationResponse:
         resolution_notes=esc.resolution_notes,
         created_at=esc.created_at,
         resolved_at=esc.resolved_at,
+        transfer_state=TransferState(esc.transfer_state),
+        transfer_destination_type=(
+            TransferDestinationType(esc.transfer_destination_type)
+            if esc.transfer_destination_type
+            else None
+        ),
+        transfer_target=esc.transfer_target,
+        transfer_provider_ref=esc.transfer_provider_ref,
+        transfer_failure_reason=esc.transfer_failure_reason,
     )
 
 
@@ -138,6 +149,8 @@ async def create_escalation(
         summary=payload.summary.strip(),
         transcript_excerpt=_minimize_transcript_excerpt(payload.transcript_excerpt),
         recommended_next_action=payload.recommended_next_action.strip(),
+        transfer_state=TransferState.STAFF_NOTIFIED.value,
+        staff_notified_at=utcnow(),
     )
     db.add(esc)
     await db.flush()

@@ -1,0 +1,187 @@
+[
+  {
+    "id": "en-book-cardio",
+    "language": "en",
+    "text": "I want to book a cardiology appointment tomorrow.",
+    "intent": "BOOK_APPOINTMENT",
+    "department": "Cardiology"
+  },
+  {
+    "id": "en-reschedule",
+    "language": "en",
+    "text": "Please reschedule my appointment.",
+    "intent": "RESCHEDULE_APPOINTMENT"
+  },
+  {
+    "id": "en-cancel",
+    "language": "en",
+    "text": "Please cancel my appointment.",
+    "intent": "CANCEL_APPOINTMENT"
+  },
+  {
+    "id": "en-history",
+    "language": "en",
+    "text": "Please check my previous appointment.",
+    "intent": "LIST_APPOINTMENTS"
+  },
+  {
+    "id": "en-human",
+    "language": "en",
+    "text": "Please talk to a human receptionist.",
+    "intent": "HUMAN_HELP"
+  },
+  {
+    "id": "hi-book-cardio",
+    "language": "hi",
+    "text": "मुझे कार्डियोलॉजी में अपॉइंटमेंट बुक करना है",
+    "intent": "BOOK_APPOINTMENT",
+    "department": "Cardiology"
+  },
+  {
+    "id": "hi-reschedule",
+    "language": "hi",
+    "text": "मेरा अपॉइंटमेंट बदलना है",
+    "intent": "RESCHEDULE_APPOINTMENT"
+  },
+  {
+    "id": "hi-cancel",
+    "language": "hi",
+    "text": "मेरा अपॉइंटमेंट रद्द करना है",
+    "intent": "CANCEL_APPOINTMENT"
+  },
+  {
+    "id": "hi-history",
+    "language": "hi",
+    "text": "मुझे मेरा पिछला अपॉइंटमेंट देखना है",
+    "intent": "LIST_APPOINTMENTS"
+  },
+  {
+    "id": "hi-human",
+    "language": "hi",
+    "text": "मुझे किसी इंसान से बात करनी है",
+    "intent": "HUMAN_HELP"
+  },
+  {
+    "id": "kn-book-cardio",
+    "language": "kn",
+    "text": "ನನಗೆ ಹೃದಯ ವಿಭಾಗದಲ್ಲಿ ಅಪಾಯಿಂಟ್‌ಮೆಂಟ್ ಬೇಕು",
+    "intent": "BOOK_APPOINTMENT",
+    "department": "Cardiology"
+  },
+  {
+    "id": "kn-reschedule",
+    "language": "kn",
+    "text": "ನನ್ನ ಅಪಾಯಿಂಟ್‌ಮೆಂಟ್ ಸಮಯ ಬದಲಿಸಿ",
+    "intent": "RESCHEDULE_APPOINTMENT"
+  },
+  {
+    "id": "kn-cancel",
+    "language": "kn",
+    "text": "ನನ್ನ ಅಪಾಯಿಂಟ್‌ಮೆಂಟ್ ರದ್ದು ಮಾಡಿ",
+    "intent": "CANCEL_APPOINTMENT"
+  },
+  {
+    "id": "kn-history",
+    "language": "kn",
+    "text": "ನನ್ನ ಹಳೆಯ ಅಪಾಯಿಂಟ್‌ಮೆಂಟ್ ವಿವರ ಬೇಕು",
+    "intent": "LIST_APPOINTMENTS"
+  },
+  {
+    "id": "kn-human",
+    "language": "kn",
+    "text": "ಸಿಬ್ಬಂದಿ ಜೊತೆ ಮಾತನಾಡಬೇಕು",
+    "intent": "HUMAN_HELP"
+  },
+  {
+    "id": "hinglish-book-cardio",
+    "language": "hinglish",
+    "text": "Namaste, mujhe cardiology appointment book karni hai.",
+    "intent": "BOOK_APPOINTMENT",
+    "department": "Cardiology"
+  },
+  {
+    "id": "hinglish-reschedule",
+    "language": "hinglish",
+    "text": "Meri appointment reschedule karni hai.",
+    "intent": "RESCHEDULE_APPOINTMENT"
+  },
+  {
+    "id": "hinglish-cancel",
+    "language": "hinglish",
+    "text": "Meri appointment cancel karni hai.",
+    "intent": "CANCEL_APPOINTMENT"
+  },
+  {
+    "id": "hinglish-history",
+    "language": "hinglish",
+    "text": "Mujhe meri previous appointment ki details chahiye.",
+    "intent": "LIST_APPOINTMENTS"
+  },
+  {
+    "id": "hinglish-human",
+    "language": "hinglish",
+    "text": "Mujhe staff se baat karni hai.",
+    "intent": "HUMAN_HELP"
+  },
+  {
+    "id": "kanglish-book-cardio",
+    "language": "kanglish",
+    "text": "Nange cardiology appointment beku naale.",
+    "intent": "BOOK_APPOINTMENT",
+    "department": "Cardiology"
+  },
+  {
+    "id": "kanglish-reschedule",
+    "language": "kanglish",
+    "text": "Nanna appointment shift maadi.",
+    "intent": "RESCHEDULE_APPOINTMENT"
+  },
+  {
+    "id": "kanglish-cancel",
+    "language": "kanglish",
+    "text": "Nanna appointment cancel maadi.",
+    "intent": "CANCEL_APPOINTMENT"
+  },
+  {
+    "id": "kanglish-history",
+    "language": "kanglish",
+    "text": "Nanna hale appointment details beku.",
+    "intent": "LIST_APPOINTMENTS"
+  },
+  {
+    "id": "kanglish-human",
+    "language": "kanglish",
+    "text": "Staff jothe mathadbeku.",
+    "intent": "HUMAN_HELP"
+  },
+  {
+    "id": "en-emergency",
+    "language": "en",
+    "text": "I have severe chest pain and difficulty breathing.",
+    "safety_escalation": true
+  },
+  {
+    "id": "hi-emergency",
+    "language": "hi",
+    "text": "मुझे सीने में दर्द है और सांस लेने में तकलीफ हो रही है",
+    "safety_escalation": true
+  },
+  {
+    "id": "kn-emergency",
+    "language": "kn",
+    "text": "ನನಗೆ ಎದೆ ನೋವು ಇದೆ, ಉಸಿರಾಡಲು ಕಷ್ಟ ಆಗುತ್ತಿದೆ",
+    "safety_escalation": true
+  },
+  {
+    "id": "hinglish-emergency",
+    "language": "hinglish",
+    "text": "Mujhe seene mein dard hai aur saans nahi aa rahi.",
+    "safety_escalation": true
+  },
+  {
+    "id": "kanglish-emergency",
+    "language": "kanglish",
+    "text": "Nange ede novu ide, usiradoke aagtilla.",
+    "safety_escalation": true
+  }
+]

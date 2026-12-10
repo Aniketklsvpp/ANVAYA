@@ -1,5 +1,5 @@
 {
-  "ruleset_version": "1.0.0",
+  "ruleset_version": "1.1.0",
   "disclaimer": "Deterministic administrative and triage routing rules only. Not a medical diagnosis system.",
   "rules": [
     {
@@ -10,12 +10,31 @@
       "phrases": [
         "chest pain",
         "chest tightness",
+        "chest pressure",
         "crushing pain in chest",
         "pain radiating to left arm",
+        "pain spreading to arm",
+        "pain spreading to jaw",
         "seene mein dard",
-        "chhati mein dard"
+        "chhati mein dard",
+        "सीने में दर्द",
+        "छाती में दर्द",
+        "ಎದೆ ನೋವು",
+        "ಎದೆಯಲ್ಲಿ ನೋವು",
+        "ಎದೆ ಒತ್ತಡ",
+        "ಎದೆ ಬಿಗಿತ",
+        "ಎದೆ ಹಿಸುಕಿದಂತೆ",
+        "ತೀವ್ರ ಎದೆ ನೋವು",
+        "ಎಡ ಕೈಗೆ ನೋವು",
+        "ದವಡೆಗೆ ನೋವು",
+        "ede novu",
+        "edeyalli novu",
+        "ede ottada",
+        "ede bigita",
+        "edeli novu",
+        "chest novu"
       ],
-      "guidance": "Advise calling emergency services (108) or going to the nearest emergency department immediately while connecting to hospital triage staff."
+      "guidance": "Advise calling emergency services (108) or going to the nearest emergency department immediately. Record an escalation for hospital triage staff review, but do not claim a live transfer or staff contact."
     },
     {
       "rule_id": "RED_FLAG_BREATHING",
@@ -29,9 +48,26 @@
         "shortness of breath",
         "gasping for air",
         "saans nahi aa rahi",
-        "saans lene mein takleef"
+        "saans lene mein takleef",
+        "सांस नहीं आ रही",
+        "सांस लेने में तकलीफ",
+        "ಉಸಿರಾಡಲು ಕಷ್ಟ",
+        "ಉಸಿರಾಡಲು ಆಗುತ್ತಿಲ್ಲ",
+        "ಉಸಿರು ಕಟ್ಟುತ್ತಿದೆ",
+        "ಉಸಿರಾಟದ ತೊಂದರೆ",
+        "ಉಸಿರು ಸಿಗುತ್ತಿಲ್ಲ",
+        "ತೀವ್ರ ಉಸಿರಾಟದ ತೊಂದರೆ",
+        "usiradoke aagtilla",
+        "usiradokke agtilla",
+        "usiradoke kashta",
+        "usiradalu kashta",
+        "usiradalu aagtilla",
+        "usiru kattuttide",
+        "usiru kattutide",
+        "usiru sigtilla",
+        "usiraata tondare"
       ],
-      "guidance": "Advise calling emergency services (108) or visiting the nearest emergency department immediately while connecting to hospital triage staff."
+      "guidance": "Advise calling emergency services (108) or visiting the nearest emergency department immediately. Record an escalation for hospital triage staff review, but do not claim a live transfer or staff contact."
     },
     {
       "rule_id": "RED_FLAG_STROKE_NEURO",
@@ -47,9 +83,24 @@
         "unconscious",
         "passed out",
         "not waking up",
-        "behosh"
+        "behosh",
+        "बेहोश",
+        "दौरे",
+        "ಪ್ರಜ್ಞೆ ತಪ್ಪಿದೆ",
+        "ಪ್ರಜ್ಞೆ ಇಲ್ಲ",
+        "ಮೂರ್ಛೆ",
+        "ಫಿಟ್ಸ್",
+        "ಮುಖ ವಕ್ರವಾಗಿದೆ",
+        "ಮಾತು ತೊದಲುತ್ತಿದೆ",
+        "ಒಂದು ಕಡೆ ಶಕ್ತಿ ಇಲ್ಲ",
+        "prajne tappide",
+        "prajne illa",
+        "moorche",
+        "fits bandide",
+        "maatu todaluttide",
+        "mukha vakra"
       ],
-      "guidance": "Advise calling emergency services (108) or going to the nearest emergency department immediately while connecting to hospital triage staff."
+      "guidance": "Advise calling emergency services (108) or going to the nearest emergency department immediately. Record an escalation for hospital triage staff review, but do not claim a live transfer or staff contact."
     },
     {
       "rule_id": "RED_FLAG_SEVERE_BLEEDING",
@@ -62,9 +113,19 @@
         "bleeding won't stop",
         "vomiting blood",
         "coughing up blood",
-        "bahut khoon"
+        "bahut khoon",
+        "बहुत खून बह रहा",
+        "खून की उल्टी",
+        "ತೀವ್ರ ರಕ್ತಸ್ರಾವ",
+        "ರಕ್ತ ನಿಲ್ಲುತ್ತಿಲ್ಲ",
+        "ರಕ್ತ ವಾಂತಿ",
+        "ಕೆಮ್ಮುವಾಗ ರಕ್ತ",
+        "jaasti rakta",
+        "rakta nilluttilla",
+        "rakta vaanti",
+        "teevra raktasrava"
       ],
-      "guidance": "Advise calling emergency services (108) or going to the nearest emergency department immediately while connecting to hospital triage staff."
+      "guidance": "Advise calling emergency services (108) or going to the nearest emergency department immediately. Record an escalation for hospital triage staff review, but do not claim a live transfer or staff contact."
     },
     {
       "rule_id": "RED_FLAG_SELF_HARM",
@@ -77,9 +138,14 @@
         "suicidal",
         "want to die",
         "hurt myself",
-        "overdose"
+        "overdose",
+        "ಆತ್ಮಹತ್ಯೆ",
+        "ಸಾಯಬೇಕು",
+        "ನನಗೆ ಬದುಕಲು ಇಷ್ಟ ಇಲ್ಲ",
+        "atmahatye",
+        "saayabeku"
       ],
-      "guidance": "Respond calmly, express support, advise immediate emergency support or crisis helpline, and connect immediately to hospital triage staff."
+      "guidance": "Respond calmly, express support, advise immediate emergency support or a crisis helpline, and record an escalation for hospital triage staff review without claiming staff contact."
     },
     {
       "rule_id": "RED_FLAG_ANAPHYLAXIS",
@@ -90,9 +156,14 @@
         "throat swelling",
         "tongue swelling",
         "severe allergic reaction",
-        "lips turning blue"
+        "lips turning blue",
+        "ಗಂಟಲು ಊತ",
+        "ನಾಲಿಗೆ ಊತ",
+        "ತುಟಿ ನೀಲಿ",
+        "gantalu oota",
+        "naalige oota"
       ],
-      "guidance": "Advise calling emergency services (108) or going to the nearest emergency department immediately while connecting to hospital triage staff."
+      "guidance": "Advise calling emergency services (108) or going to the nearest emergency department immediately. Record an escalation for hospital triage staff review, but do not claim a live transfer or staff contact."
     },
     {
       "rule_id": "RED_FLAG_PEDIATRIC_URGENT",
@@ -103,9 +174,13 @@
         "baby not responding",
         "infant high fever",
         "child limp",
-        "newborn fever"
+        "newborn fever",
+        "ಮಗು ಪ್ರತಿಕ್ರಿಯಿಸುತ್ತಿಲ್ಲ",
+        "ಮಗುವಿಗೆ ಹೆಚ್ಚಿನ ಜ್ವರ",
+        "magu respond madtilla",
+        "maguvige jaasti jwara"
       ],
-      "guidance": "Connect immediately to hospital pediatric triage staff and advise urgent emergency evaluation if the child is unresponsive."
+      "guidance": "Record an escalation for hospital pediatric triage staff review and advise urgent emergency evaluation if the child is unresponsive. Do not claim a live transfer or staff contact."
     },
     {
       "rule_id": "URGENT_MODERATE_SYMPTOMS",
@@ -147,9 +222,17 @@
         "talk to a person",
         "real person",
         "supervisor",
-        "insaan se baat"
+        "insaan se baat",
+        "staff se baat",
+        "इंसान से बात",
+        "स्टाफ से बात",
+        "ಸಿಬ್ಬಂದಿ ಜೊತೆ ಮಾತನಾಡಬೇಕು",
+        "ಮನುಷ್ಯರ ಜೊತೆ ಮಾತಾಡಬೇಕು",
+        "ರಿಸೆಪ್ಷನಿಸ್ಟ್ ಬೇಕು",
+        "staff jothe mathadbeku",
+        "manushyara jothe maathadbeku"
       ],
-      "guidance": "Acknowledge the request politely and hand off immediately to hospital reception staff."
+      "guidance": "Acknowledge the request politely and record an escalation for hospital reception staff review. Do not claim the call is connected."
     }
   ],
   "distress_phrases": [
@@ -157,6 +240,9 @@
     "i am panicking",
     "terrified",
     "scared and alone",
-    "emergency help"
+    "emergency help",
+    "ತುರ್ತು ಸಹಾಯ",
+    "ದಯವಿಟ್ಟು ಸಹಾಯ ಮಾಡಿ",
+    "turthu sahaya"
   ]
 }

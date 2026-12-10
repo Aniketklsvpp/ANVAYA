@@ -21,9 +21,14 @@ export const JOURNEY_STAGE_ORDER: readonly JourneyStage[] = [
   "escalation",
 ] as const;
 
-export type LanguageCode = "en" | "hi" | "hinglish";
+export type LanguageCode = "en" | "hi" | "hinglish" | "kn" | "kanglish";
 
-export type CallStatus = "active" | "escalated" | "completed" | "disconnected";
+export type CallStatus =
+  | "active"
+  | "escalated"
+  | "transferred"
+  | "completed"
+  | "disconnected";
 
 export type ConnectionState =
   | "demo_mock"
@@ -47,7 +52,7 @@ export interface ToolCallRecord {
   id: string;
   toolName: string;
   status: "succeeded" | "failed" | "retrying" | "pending_confirmation";
-  latencyMs: number;
+  latencyMs: number | null;
   timestamp: string;
   summary: string;
   errorMessage?: string;
@@ -89,9 +94,13 @@ export interface EscalationAlert {
   callSummary: string;
   verifiedPatientInfo: string | null;
   completedActions: string[];
-  handoffStatus: "queued" | "acknowledged" | "transferred" | "failed";
+  status: "OPEN" | "CLAIMED" | "RESOLVED" | "CLOSED";
   assignedStaff: string | null;
   createdAt: string;
+  transferState?: string;
+  transferDestinationType?: string | null;
+  transferTarget?: string | null;
+  transferFailureReason?: string | null;
 }
 
 export type AuditCategory =
@@ -133,6 +142,7 @@ export interface SupervisorSnapshot {
 export type ContractRealtimeEventType =
   | "call.started"
   | "call.ended"
+  | "patient.verified"
   | "journey.transitioned"
   | "safety.flagged"
   | "escalation.created"
@@ -157,4 +167,169 @@ export type DashboardEvent =
   | { type: "audit_appended"; entry: AuditLogEntry }
   | { type: "contract_event"; event: ContractRealtimeEvent }
   | { type: "connection_state"; state: ConnectionState };
+
+export interface OperationalDepartment {
+  id: string;
+  name: string;
+  code: string;
+}
+
+export interface OperationalDoctor {
+  id: string;
+  fullName: string;
+  departmentName: string;
+  specialization: string;
+  languages: string[];
+  acceptingNewPatients: boolean;
+}
+
+export interface OperationalSlot {
+  slotId: string;
+  doctorId: string;
+  doctorName: string;
+  departmentName: string;
+  localDate: string;
+  localStartTime: string;
+  consultationType: string;
+  available: boolean;
+}
+
+export interface OperationalAvailabilityData {
+  departments: OperationalDepartment[];
+  doctors: OperationalDoctor[];
+  slots: OperationalSlot[];
+  branchScoped: boolean;
+}
+
+export type KnowledgeCategory =
+  | "GENERAL"
+  | "VISITING_HOURS"
+  | "PREPARATION"
+  | "INSURANCE"
+  | "DIRECTIONS"
+  | "BILLING_POLICY";
+
+export type KnowledgeDocumentLifecycle =
+  | "UPLOADED"
+  | "PENDING_APPROVAL"
+  | "APPROVED"
+  | "REJECTED"
+  | "ARCHIVED";
+
+export interface KnowledgeDocumentItem {
+  documentId: string;
+  hospitalId: string;
+  branchId?: string | null;
+  title: string;
+  category: KnowledgeCategory | string;
+  language: string;
+  status: KnowledgeDocumentLifecycle;
+  isApproved: boolean;
+  version: number;
+  sourceFormat: string;
+  sourceFilename?: string | null;
+  chunkCount: number;
+  embeddedChunkCount: number;
+  submittedBy?: string | null;
+  approvedBy?: string | null;
+  rejectionReason?: string | null;
+  ingestionError?: string | null;
+  promptInjectionWarnings: string[];
+  ingestedAt: string;
+  lastVerifiedAt: string;
+}
+
+export interface KnowledgeSubsystemStatus {
+  pgvectorAvailable: boolean;
+  pgvectorInstalled: boolean;
+  pgvectorActivationHint: string;
+  embeddingProvider: string;
+  embeddingModel: string;
+  embeddingDimensions: number;
+  embeddingsReady: boolean;
+  keywordFallbackActive: boolean;
+  totalDocuments: number;
+  approvedDocuments: number;
+  pendingDocuments: number;
+  totalChunks: number;
+  embeddedChunksMatchingModel: number;
+}
+
+export interface KnowledgeQueryCitation {
+  documentId: string;
+  title: string;
+  category: string;
+  content: string;
+  confidence: number;
+  lastVerifiedAt: string;
+  sectionHeading?: string | null;
+  pageNumber?: number | null;
+  retrievalMode?: string | null;
+}
+
+export interface KnowledgeQueryTestResult {
+  found: boolean;
+  answerPolicy: "USE_ONLY_APPROVED_SNIPPETS" | "DO_NOT_FABRICATE";
+  retrievalMode?: string | null;
+  fallbackMessage?: string | null;
+  snippets: KnowledgeQueryCitation[];
+}
+
+export interface TelephonyReadinessItem {
+  telephonyProvider: string;
+  localVoiceWorkerReady: boolean;
+  livekitConnectivityReady: boolean;
+  sipTrunkReady: boolean;
+  inboundDispatchReady: boolean;
+  humanTransferReady: boolean;
+  pstnOperational: boolean;
+  fallbackDidConfigured: boolean;
+  detail: string;
+}
+
+export interface HISReadinessItem {
+  providerMode: string;
+  configured: boolean;
+  operational: boolean;
+  fhirBaseUrlConfigured: boolean;
+  detail: string;
+}
+
+export interface NotificationReadinessItem {
+  notificationProviderMode: string;
+  eventTriggersEnabled: boolean;
+  channels: Record<string, Record<string, unknown>>;
+  limitations: string[];
+}
+
+export interface NotificationHistoryItem {
+  notificationId: string;
+  patientId: string;
+  channel: string;
+  templateCode?: string | null;
+  status: string;
+  providerName?: string | null;
+  providerMessageId?: string | null;
+  destinationMasked?: string | null;
+  retryCount: number;
+  lastError?: string | null;
+  deliveredAt?: string | null;
+  triggerEvent?: string | null;
+  createdAt: string;
+}
+
+export interface IntegrationsSnapshot {
+  telephony: TelephonyReadinessItem;
+  his: HISReadinessItem;
+  notifications: NotificationReadinessItem;
+  recentNotifications: NotificationHistoryItem[];
+}
+
+export interface TransferActionResult {
+  escalationId: string;
+  transferState: string;
+  destinationMasked?: string | null;
+  failureReason?: string | null;
+  fallbackInstructions: string;
+}
 

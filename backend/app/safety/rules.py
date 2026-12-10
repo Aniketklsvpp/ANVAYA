@@ -1,8 +1,9 @@
 """Versioned deterministic safety rules engine (100% independent of any LLM)."""
 
+import json
+import re
 from dataclasses import dataclass
 from functools import lru_cache
-import json
 from pathlib import Path
 
 from app.common.enums import (
@@ -44,6 +45,13 @@ def load_safety_ruleset(path: Path = _DEFAULT_RULES_PATH) -> dict:
     return json.loads(path.read_text(encoding="utf-8"))
 
 
+def _phrase_matches(phrase: str, normalized_text: str) -> bool:
+    """Match ASCII phrases on word boundaries and Indic/non-ASCII phrases as exact substrings."""
+    if all(ord(ch) < 128 for ch in phrase):
+        return bool(re.search(rf"(?<!\w){re.escape(phrase)}(?!\w)", normalized_text))
+    return phrase in normalized_text
+
+
 def evaluate_utterance_deterministic(
     utterance_text: str,
     signals: SafetySignals | None = None,
@@ -60,7 +68,7 @@ def evaluate_utterance_deterministic(
     guidance_candidates: list[tuple[int, str]] = []
 
     for rule in ruleset.get("rules", []):
-        matched = next((p for p in rule["phrases"] if p in normalized), None)
+        matched = next((p for p in rule["phrases"] if _phrase_matches(p, normalized)), None)
         if matched:
             sev = SafetyRiskLevel(rule["severity"])
             act = SafetyRecommendedAction(rule["action"])
@@ -96,7 +104,13 @@ def evaluate_utterance_deterministic(
                 highest_risk = SafetyRiskLevel.MODERATE
             highest_action = SafetyRecommendedAction.IMMEDIATE_ESCALATION
             guidance_candidates.append(
-                (2, "Acknowledge the caller's request and transfer to hospital reception staff.")
+                (
+                    2,
+                    (
+                        "Acknowledge the caller's request and record an escalation for reception staff; "
+                        "do not claim the call is connected."
+                    ),
+                )
             )
 
         if signals.failed_verification_attempts is not None and signals.failed_verification_attempts >= 3:
@@ -112,11 +126,14 @@ def evaluate_utterance_deterministic(
                 highest_risk = SafetyRiskLevel.MODERATE
             highest_action = SafetyRecommendedAction.IMMEDIATE_ESCALATION
             guidance_candidates.append(
-                (2, "Do not expose patient records; offer staff-assisted verification handoff.")
+                (
+                    2,
+                    "Do not expose patient records; offer to record an escalation request for staff assistance.",
+                )
             )
 
         distress_phrase = next(
-            (p for p in ruleset.get("distress_phrases", []) if p in normalized), None
+            (p for p in ruleset.get("distress_phrases", []) if _phrase_matches(p, normalized)), None
         )
         if signals.distress_detected or distress_phrase:
             triggered.append(
@@ -131,11 +148,17 @@ def evaluate_utterance_deterministic(
                 highest_risk = SafetyRiskLevel.HIGH
             highest_action = SafetyRecommendedAction.IMMEDIATE_ESCALATION
             guidance_candidates.append(
-                (3, "Speak calmly, avoid unnecessary questions, and connect immediately to hospital staff.")
+                (
+                    3,
+                    (
+                        "Speak calmly, avoid unnecessary questions, record an escalation for staff review, "
+                        "and do not claim the caller is connected."
+                    ),
+                )
             )
     else:
         distress_phrase = next(
-            (p for p in ruleset.get("distress_phrases", []) if p in normalized), None
+            (p for p in ruleset.get("distress_phrases", []) if _phrase_matches(p, normalized)), None
         )
         if distress_phrase:
             triggered.append(
@@ -150,7 +173,10 @@ def evaluate_utterance_deterministic(
                 highest_risk = SafetyRiskLevel.HIGH
             highest_action = SafetyRecommendedAction.IMMEDIATE_ESCALATION
             guidance_candidates.append(
-                (3, "Speak calmly and connect immediately to hospital staff.")
+                (
+                    3,
+                    "Speak calmly and record an escalation for staff review; do not claim the caller is connected.",
+                )
             )
 
     requires_escalation = (

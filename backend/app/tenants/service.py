@@ -58,13 +58,13 @@ async def resolve_hospital(
             _, hospital, branch = row
 
     if hospital is None and hospital_code:
-        res = await db.execute(
+        hosp_res = await db.execute(
             select(Hospital).where(
                 Hospital.code == hospital_code.strip().lower(),
                 Hospital.is_active.is_(True),
             )
         )
-        hospital = res.scalar_one_or_none()
+        hospital = hosp_res.scalar_one_or_none()
         if hospital is not None:
             branch_res = await db.execute(
                 select(Branch)

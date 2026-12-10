@@ -108,9 +108,9 @@ Returns `HospitalResolutionResponse` (`hospital_id`, `branch`, `default_timezone
 
 ---
 
-## 9. Human Escalation
+## 9. Escalation Record (Not a Telephone Transfer)
 
-- **Voice Agent Creates Handoff:** `POST /api/v1/escalations` (`Idempotency-Key` required).
+- **Voice Agent Creates an Escalation Record:** `POST /api/v1/escalations` (`Idempotency-Key` required).
   ```json
   {
     "call_id": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
@@ -122,10 +122,11 @@ Returns `HospitalResolutionResponse` (`hospital_id`, `branch`, `default_timezone
     "safety_evaluation_id": "66666666-6666-6666-6666-666666666666",
     "summary": "Caller reports severe chest pain and sweating for 20 minutes.",
     "transcript_excerpt": "Caller: My father is having severe chest pain and sweating...",
-    "recommended_next_action": "Immediate transfer to Emergency Triage Desk.",
+    "recommended_next_action": "Review promptly and follow the approved hospital escalation process.",
     "language": "en"
   }
   ```
+  - This records a request for staff review; it does not connect the caller to staff or execute a telephone transfer.
   - Minimize `transcript_excerpt` (recent relevant turns only, OTPs/secrets redacted) and always set `is_patient_verified` explicitly.
 - **Supervisor Claims/Resolves (Dashboard):** `POST /api/v1/escalations/{escalation_id}/resolve` (`ResolveEscalationRequest`: `action` in `CLAIM | RESOLVE | CLOSE`, `staff_id`, optional `resume_journey_state`).
 

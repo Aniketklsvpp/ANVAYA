@@ -9,10 +9,9 @@ Security rules (docs/integration-decisions.md):
 from __future__ import annotations
 
 import time
-from typing import Sequence
+from collections.abc import Sequence
 
 import jwt
-
 
 DEFAULT_VOICE_SCOPES: tuple[str, ...] = (
     "hospitals:read",

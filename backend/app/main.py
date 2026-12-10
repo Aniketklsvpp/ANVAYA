@@ -1,12 +1,15 @@
 """FastAPI application entrypoint, lifespan, middleware, and exception registration."""
 
-from contextlib import asynccontextmanager
 import logging
+from contextlib import asynccontextmanager
+from typing import cast
 
 from fastapi import FastAPI, HTTPException
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
+from starlette.types import ExceptionHandler
 
+from app.api.v1.receptionist import router as internal_receptionist_router
 from app.api.v1.router import api_v1_router
 from app.core.config import Settings, get_settings
 from app.core.exceptions import (
@@ -55,6 +58,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.engine = engine
     app.state.session_factory = AsyncSessionLocal
     app.state.event_broker = default_event_broker
+    app.state.receptionist_sessions = {}
+    app.state.otp_sink = []
 
     app.add_middleware(RequestContextMiddleware)
     app.add_middleware(
@@ -65,12 +70,14 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         allow_headers=["*"],
     )
 
-    app.add_exception_handler(AppError, app_error_handler)
-    app.add_exception_handler(HTTPException, http_exception_handler)
-    app.add_exception_handler(RequestValidationError, validation_exception_handler)
+    app.add_exception_handler(AppError, cast(ExceptionHandler, app_error_handler))
+    app.add_exception_handler(HTTPException, cast(ExceptionHandler, http_exception_handler))
+    app.add_exception_handler(RequestValidationError, cast(ExceptionHandler, validation_exception_handler))
     app.add_exception_handler(Exception, unhandled_exception_handler)
 
     app.include_router(api_v1_router, prefix=cfg.api_v1_prefix)
+    if cfg.app_env.casefold() in {"dev", "development", "test"}:
+        app.include_router(internal_receptionist_router, prefix=cfg.api_v1_prefix)
     return app
 
 

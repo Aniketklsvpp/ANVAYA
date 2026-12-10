@@ -159,7 +159,7 @@ async def test_hospital_operations_queues_billing_and_reports(client, test_setti
 async def test_notifications_retries_failures_and_consent(client, test_settings, db_session):
     headers = make_voice_headers(test_settings)
 
-    # 1. Mock delivery succeeds
+    # 1. Default mock provider is truthful: no external gateway was configured
     idem_ok = f"idem-{uuid4().hex}"
     r_ok = await client.post(
         "/api/v1/notifications",
@@ -172,7 +172,7 @@ async def test_notifications_retries_failures_and_consent(client, test_settings,
         },
     )
     assert r_ok.status_code == 202
-    assert r_ok.json()["status"] == "SENT"
+    assert r_ok.json()["status"] == "FAILED"
     assert_matches_openapi("POST", "/notifications", 202, r_ok.json())
 
     # 2. Retry tracking: 1 transient failure then success -> 2 NotificationAttempt rows

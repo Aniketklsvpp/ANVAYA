@@ -1,10 +1,12 @@
 """Department/doctor discovery, slot availability, and transactional appointment engine."""
 
 from datetime import date
+from typing import Any, cast
 from uuid import UUID, uuid4
 
 from fastapi import status
-from sqlalchemy import and_, or_, select, update
+from sqlalchemy import or_, select, update
+from sqlalchemy.engine import CursorResult
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -14,8 +16,10 @@ from app.common.enums import (
     AppointmentStatus,
     ConsultationType,
     JourneyState,
+    NotificationTemplateCode,
     RealtimeEventType,
 )
+from app.core.config import Settings, get_settings
 from app.core.dependencies import VerifiedPatientContext
 from app.core.exceptions import AppError
 from app.core.idempotency import IdempotencyService, compute_request_hash
@@ -32,6 +36,7 @@ from app.models.appointment import (
 from app.models.journey import CallSession, PatientJourney
 from app.models.patient import Patient
 from app.models.tenant import Branch
+from app.notifications.service import trigger_appointment_notification
 from app.schemas.appointments import (
     AppointmentListResponse,
     AppointmentResponse,
@@ -404,7 +409,7 @@ async def _lock_and_claim_slot(
         )
         .values(is_available=False, version=slot.version + 1, updated_at=utcnow())
     )
-    res = await db.execute(claim)
+    res = cast(CursorResult[Any], await db.execute(claim))
     if res.rowcount != 1:
         raise AppError(
             status.HTTP_409_CONFLICT,
@@ -427,6 +432,7 @@ async def book_appointment(
     idempotency_key: str,
     verified_ctx: VerifiedPatientContext,
     actor_id: str,
+    notification_settings: Settings | None = None,
 ) -> tuple[int, dict]:
     """Atomically validate, lock slot, commit booking, advance journey, and store idempotency."""
     req_hash = compute_request_hash(payload.model_dump(mode="json"))
@@ -615,6 +621,7 @@ async def book_appointment(
         event_type=RealtimeEventType.APPOINTMENT_BOOKED,
         payload={
             "appointment_id": str(appt.id),
+            "call_id": str(payload.call_id),
             "booking_reference": appt.booking_reference,
             "doctor_id": str(doc.id),
             "department_id": str(dept.id),
@@ -631,8 +638,33 @@ async def book_appointment(
         response_status=status.HTTP_201_CREATED,
         response_body=resp_dict,
     )
+    appt_id = appt.id
+    appt_patient_id = appt.patient_id
+    appt_journey_id = appt.journey_id
+    booking_ref = appt.booking_reference
+    doctor_name = doc.full_name
+    dept_name = dept.name
+    slot_time_iso = slot.start_time.isoformat()
+
     await db.commit()
     default_event_broker.fan_out(published_evt)
+    await trigger_appointment_notification(
+        db,
+        hospital_id=hospital_id,
+        patient_id=appt_patient_id,
+        appointment_id=appt_id,
+        call_id=payload.call_id,
+        journey_id=appt_journey_id,
+        template_code=NotificationTemplateCode.APPOINTMENT_CONFIRMED,
+        template_variables={
+            "booking_reference": booking_ref,
+            "doctor_name": doctor_name,
+            "department_name": dept_name,
+            "slot_time": slot_time_iso,
+        },
+        trigger_event="APPOINTMENT_BOOKED",
+        settings=notification_settings or get_settings(),
+    )
     return status.HTTP_201_CREATED, resp_dict
 
 
@@ -708,8 +740,9 @@ async def reschedule_appointment(
     new_slot, doc, dept = await _lock_and_claim_slot(
         db,
         hospital_id=hospital_id,
-        branch_id=None,
+        branch_id=appt.branch_id,
         slot_id=payload.new_slot_id,
+        consultation_type=ConsultationType(appt.consultation_type),
     )
 
     # Release old slot inside the same transaction
@@ -808,6 +841,7 @@ async def reschedule_appointment(
         event_type=RealtimeEventType.APPOINTMENT_RESCHEDULED,
         payload={
             "appointment_id": str(appt.id),
+            "call_id": str(payload.call_id),
             "booking_reference": appt.booking_reference,
             "old_slot_id": str(old_slot_id),
             "new_slot_id": str(new_slot.id),
@@ -823,8 +857,33 @@ async def reschedule_appointment(
         response_status=status.HTTP_200_OK,
         response_body=resp_dict,
     )
+    appt_id = appt.id
+    appt_patient_id = appt.patient_id
+    appt_journey_id = appt.journey_id
+    booking_ref = appt.booking_reference
+    doctor_name = doc.full_name
+    dept_name = dept.name
+    new_slot_time_iso = new_slot.start_time.isoformat()
+
     await db.commit()
     default_event_broker.fan_out(published_evt)
+    await trigger_appointment_notification(
+        db,
+        hospital_id=hospital_id,
+        patient_id=appt_patient_id,
+        appointment_id=appt_id,
+        call_id=payload.call_id,
+        journey_id=appt_journey_id,
+        template_code=NotificationTemplateCode.APPOINTMENT_RESCHEDULED,
+        template_variables={
+            "booking_reference": booking_ref,
+            "doctor_name": doctor_name,
+            "department_name": dept_name,
+            "slot_time": new_slot_time_iso,
+        },
+        trigger_event="APPOINTMENT_RESCHEDULED",
+        settings=get_settings(),
+    )
     return status.HTTP_200_OK, resp_dict
 
 
@@ -945,6 +1004,7 @@ async def cancel_appointment(
         event_type=RealtimeEventType.APPOINTMENT_CANCELLED,
         payload={
             "appointment_id": str(appt.id),
+            "call_id": str(payload.call_id),
             "booking_reference": appt.booking_reference,
             "slot_id": str(appt.slot_id),
         },
@@ -959,6 +1019,31 @@ async def cancel_appointment(
         response_status=status.HTTP_200_OK,
         response_body=resp_dict,
     )
+    appt_id = appt.id
+    appt_patient_id = appt.patient_id
+    appt_journey_id = appt.journey_id
+    booking_ref = appt.booking_reference
+    doctor_name = doc.full_name
+    dept_name = dept.name
+    slot_time_iso = slot.start_time.isoformat()
+
     await db.commit()
     default_event_broker.fan_out(published_evt)
+    await trigger_appointment_notification(
+        db,
+        hospital_id=hospital_id,
+        patient_id=appt_patient_id,
+        appointment_id=appt_id,
+        call_id=payload.call_id,
+        journey_id=appt_journey_id,
+        template_code=NotificationTemplateCode.APPOINTMENT_CANCELLED,
+        template_variables={
+            "booking_reference": booking_ref,
+            "doctor_name": doctor_name,
+            "department_name": dept_name,
+            "slot_time": slot_time_iso,
+        },
+        trigger_event="APPOINTMENT_CANCELLED",
+        settings=get_settings(),
+    )
     return status.HTTP_200_OK, resp_dict

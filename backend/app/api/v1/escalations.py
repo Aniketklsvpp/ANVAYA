@@ -10,6 +10,7 @@ from app.core.dependencies import (
     TenantContext,
     get_service_principal,
     get_tenant_context,
+    require_any_scope,
     require_roles,
     require_scopes,
 )
@@ -26,7 +27,12 @@ from app.schemas.escalations import (
 router = APIRouter(prefix="/escalations", tags=["Escalations"])
 
 
-@router.post("", response_model=EscalationResponse, status_code=status.HTTP_201_CREATED)
+@router.post(
+    "",
+    response_model=EscalationResponse,
+    status_code=status.HTTP_201_CREATED,
+    dependencies=[Depends(require_scopes("escalations:create"))],
+)
 async def create_escalation(
     request: Request,
     payload: CreateEscalationRequest,
@@ -48,7 +54,11 @@ async def create_escalation(
     return JSONResponse(status_code=status_code, content=body)
 
 
-@router.get("/{escalation_id}", response_model=EscalationResponse)
+@router.get(
+    "/{escalation_id}",
+    response_model=EscalationResponse,
+    dependencies=[Depends(require_any_scope("escalations:create", "supervisor:read"))],
+)
 async def get_escalation(
     escalation_id: UUID,
     tenant: TenantContext = Depends(get_tenant_context),
