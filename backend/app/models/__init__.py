@@ -9,10 +9,14 @@ from app.models.appointment import (
     DoctorDepartment,
     DoctorSchedule,
 )
-from app.models.communication import Notification, NotificationAttempt
+from app.models.communication import (
+    Notification,
+    NotificationAttempt,
+    NotificationWebhookEvent,
+)
 from app.models.events import RealtimeEventRecord
 from app.models.journey import CallSession, JourneyEvent, PatientJourney
-from app.models.knowledge import KnowledgeDocument
+from app.models.knowledge import KnowledgeChunk, KnowledgeDocument
 from app.models.operations import BillingRecord, QueueRecord, ReportStatusRecord
 from app.models.patient import (
     Patient,
@@ -22,36 +26,40 @@ from app.models.patient import (
 )
 from app.models.reliability import AuditLog, IdempotencyRecord
 from app.models.safety import EscalationRecord, SafetyEvaluation
+from app.models.telephony import TelephonyEvent
 from app.models.tenant import Branch, Hospital, InboundNumber, ServiceIdentity
 
 __all__ = [
+    "Appointment",
+    "AppointmentSlot",
+    "AuditLog",
     "Base",
-    "Hospital",
+    "BillingRecord",
     "Branch",
-    "InboundNumber",
-    "ServiceIdentity",
-    "Patient",
-    "PatientIdentifier",
-    "VerificationChallenge",
-    "VerificationSession",
-    "PatientJourney",
     "CallSession",
-    "JourneyEvent",
     "Department",
     "Doctor",
     "DoctorDepartment",
     "DoctorSchedule",
-    "AppointmentSlot",
-    "Appointment",
-    "SafetyEvaluation",
     "EscalationRecord",
+    "Hospital",
+    "IdempotencyRecord",
+    "InboundNumber",
+    "JourneyEvent",
+    "KnowledgeChunk",
+    "KnowledgeDocument",
     "Notification",
     "NotificationAttempt",
-    "RealtimeEventRecord",
-    "IdempotencyRecord",
-    "AuditLog",
-    "KnowledgeDocument",
+    "NotificationWebhookEvent",
+    "Patient",
+    "PatientIdentifier",
+    "PatientJourney",
     "QueueRecord",
-    "BillingRecord",
+    "RealtimeEventRecord",
     "ReportStatusRecord",
+    "SafetyEvaluation",
+    "ServiceIdentity",
+    "TelephonyEvent",
+    "VerificationChallenge",
+    "VerificationSession",
 ]

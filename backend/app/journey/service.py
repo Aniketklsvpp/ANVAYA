@@ -1,9 +1,11 @@
 """Persistent 15-state patient-journey orchestration and transition enforcement."""
 
+from typing import Any, cast
 from uuid import UUID
 
 from fastapi import status
 from sqlalchemy import select, update
+from sqlalchemy.engine import CursorResult
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.audit.service import record_audit_log
@@ -196,7 +198,7 @@ async def apply_journey_transition(
             updated_at=utcnow(),
         )
     )
-    res = await db.execute(upd)
+    res = cast(CursorResult[Any], await db.execute(upd))
     if res.rowcount != 1:
         raise AppError(
             status.HTTP_409_CONFLICT,

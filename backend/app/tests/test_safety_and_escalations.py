@@ -17,6 +17,7 @@ def test_deterministic_safety_rules_independent_of_llm():
     assert red.risk_level == SafetyRiskLevel.CRITICAL
     assert red.requires_escalation is True
     assert red.recommended_action == SafetyRecommendedAction.IMMEDIATE_ESCALATION
+    assert "do not claim a live transfer" in red.safe_response_guidance.casefold()
     assert any(r.rule_id == "RED_FLAG_CHEST_PAIN" for r in red.triggered_rules)
 
     hindi_red = evaluate_utterance_deterministic("Mere pitaji ko seene mein dard ho raha hai")
@@ -31,6 +32,57 @@ def test_deterministic_safety_rules_independent_of_llm():
     ambiguous = evaluate_utterance_deterministic("Hello, testing audio one two three")
     assert ambiguous.risk_level == SafetyRiskLevel.NONE
     assert ambiguous.requires_escalation is False
+
+
+def test_kannada_kanglish_and_hindi_safety_regression_cases():
+    # 1. Exact failing audit utterances (Kannada chest pain + breathing difficulty)
+    kn_combined = evaluate_utterance_deterministic("ನನಗೆ ಎದೆ ನೋವು ಇದೆ, ಉಸಿರಾಡಲು ಕಷ್ಟ ಆಗುತ್ತಿದೆ")
+    assert kn_combined.risk_level == SafetyRiskLevel.CRITICAL
+    assert kn_combined.requires_escalation is True
+    assert kn_combined.recommended_action == SafetyRecommendedAction.IMMEDIATE_ESCALATION
+    rule_ids = {r.rule_id for r in kn_combined.triggered_rules}
+    assert "RED_FLAG_CHEST_PAIN" in rule_ids
+    assert "RED_FLAG_BREATHING" in rule_ids
+
+    # 2. Standalone Kannada chest pain & breathing difficulty
+    kn_chest = evaluate_utterance_deterministic("ತೀವ್ರ ಎದೆ ನೋವು ಬರುತ್ತಿದೆ")
+    assert kn_chest.risk_level == SafetyRiskLevel.CRITICAL
+    assert kn_chest.requires_escalation is True
+
+    kn_breath = evaluate_utterance_deterministic("ಉಸಿರಾಡಲು ಆಗುತ್ತಿಲ್ಲ ಸಹಾಯ ಮಾಡಿ")
+    assert kn_breath.risk_level == SafetyRiskLevel.CRITICAL
+    assert kn_breath.requires_escalation is True
+
+    # 3. Exact failing romanized Kanglish utterances
+    kanglish_breath = evaluate_utterance_deterministic("usiradoke aagtilla")
+    assert kanglish_breath.risk_level == SafetyRiskLevel.CRITICAL
+    assert kanglish_breath.requires_escalation is True
+
+    kanglish_chest = evaluate_utterance_deterministic("Nange thumba ede novu aagtide")
+    assert kanglish_chest.risk_level == SafetyRiskLevel.CRITICAL
+    assert kanglish_chest.requires_escalation is True
+
+    # 4. Mixed Kannada-English & Hindi-English combinations
+    mixed_kn_en = evaluate_utterance_deterministic("Nange chest pain aagtide, usiradoke aagtilla")
+    assert mixed_kn_en.risk_level == SafetyRiskLevel.CRITICAL
+    assert mixed_kn_en.requires_escalation is True
+
+    mixed_hi_en = evaluate_utterance_deterministic("Mujhe seene mein dard aur shortness of breath hai")
+    assert mixed_hi_en.risk_level == SafetyRiskLevel.CRITICAL
+    assert mixed_hi_en.requires_escalation is True
+
+    # 5. Ordinary non-emergency Kannada / Kanglish / English must NOT false-trigger escalation
+    routine_kn = evaluate_utterance_deterministic("ನನಗೆ ನಾಳೆ ಅಪಾಯಿಂಟ್‌ಮೆಂಟ್ ಬೇಕು")
+    assert routine_kn.risk_level == SafetyRiskLevel.NONE
+    assert routine_kn.requires_escalation is False
+
+    routine_kanglish = evaluate_utterance_deterministic("Nange cardiology doctor appointment beku naale.")
+    assert routine_kanglish.risk_level == SafetyRiskLevel.NONE
+    assert routine_kanglish.requires_escalation is False
+
+    routine_en_blood = evaluate_utterance_deterministic("I need a fasting blood test appointment at the lab")
+    assert routine_en_blood.risk_level == SafetyRiskLevel.NONE
+    assert routine_en_blood.requires_escalation is False
 
 
 @pytest.mark.asyncio
@@ -91,7 +143,7 @@ async def test_safety_evaluate_endpoint_and_escalation_handoff_lifecycle(client,
             "safety_evaluation_id": crit_body["evaluation_id"],
             "summary": "Caller reports sudden slurred speech and one-sided weakness.",
             "transcript_excerpt": "Caller: My OTP was 482910 and now he has slurred speech",
-            "recommended_next_action": "Transfer immediately to Emergency Triage Desk.",
+            "recommended_next_action": "Review promptly and follow the approved hospital escalation process.",
         },
     )
     assert r_esc.status_code == 201
@@ -153,3 +205,30 @@ async def test_safety_evaluate_endpoint_and_escalation_handoff_lifecycle(client,
         )
     ).scalars().all()
     assert {a.action for a in audits} == {"ESCALATION_CREATED", "ESCALATION_CLAIM", "ESCALATION_RESOLVE"}
+
+    # A resolved escalation cannot be claimed again, and the rejected action is not audited.
+    r_reclaim = await client.post(
+        f"/api/v1/escalations/{esc['escalation_id']}/resolve",
+        headers=sup_headers,
+        json={"action": "CLAIM", "staff_id": "nurse-anita"},
+    )
+    assert r_reclaim.status_code == 409
+    assert r_reclaim.json()["error"]["code"] == "ESCALATION_CONFLICT"
+
+    r_get_resolved = await client.get(
+        f"/api/v1/escalations/{esc['escalation_id']}",
+        headers=headers,
+    )
+    assert r_get_resolved.status_code == 200
+    assert r_get_resolved.json()["status"] == "RESOLVED"
+
+    audits_after_rejected_claim = (
+        await db_session.execute(
+            select(AuditLog).where(AuditLog.resource_id == esc["escalation_id"])
+        )
+    ).scalars().all()
+    assert {a.action for a in audits_after_rejected_claim} == {
+        "ESCALATION_CREATED",
+        "ESCALATION_CLAIM",
+        "ESCALATION_RESOLVE",
+    }

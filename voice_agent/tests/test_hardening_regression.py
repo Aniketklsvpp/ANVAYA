@@ -6,7 +6,6 @@ from uuid import UUID
 
 import httpx2
 import pytest
-
 from anvaya_voice.backend.interface import AvailableSlot, SlotAvailabilityQuery
 from anvaya_voice.backend.openapi_adapter import OpenAPIBackendAdapter
 from anvaya_voice.config import BackendConfig
@@ -240,6 +239,18 @@ def test_verification_revoked_on_end_call_and_blocked_across_calls() -> None:
                     "resumed_existing_journey": True,
                     "verification_token": "vt_call_2_fresh",
                     "expires_at": "2026-12-01T09:40:00Z",
+                },
+            )
+        if request.method == "GET" and path.endswith(f"/patients/{PATIENT_ID}"):
+            return _json_resp(
+                200,
+                {
+                    "patient_id": PATIENT_ID,
+                    "hospital_id": HOSPITAL_ID,
+                    "mrn": "SYNTHETIC-MRN-2002",
+                    "full_name": "Synthetic Patient",
+                    "phone_number": "+910000000002",
+                    "preferred_language": "en",
                 },
             )
         if path.endswith("/appointments") and request.method == "POST":

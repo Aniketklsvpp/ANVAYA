@@ -1,14 +1,14 @@
 """Short-lived service JWT verification, patient verification tokens, and OTP hashing."""
 
-from dataclasses import dataclass
-from datetime import datetime, timedelta, timezone
 import hashlib
 import hmac
 import secrets
+from dataclasses import dataclass
+from datetime import UTC, datetime, timedelta
 from uuid import UUID, uuid4
 
-from fastapi import status
 import jwt
+from fastapi import status
 from jwt import InvalidTokenError
 
 from app.core.config import Settings
@@ -64,7 +64,7 @@ def create_service_jwt(
     ttl_seconds: int | None = None,
 ) -> str:
     """Mint a short-lived signed service or supervisor JWT."""
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     ttl = ttl_seconds or settings.voice_agent_jwt_ttl_seconds
     iss = issuer or (
         settings.supervisor_jwt_issuer if role == "supervisor" else settings.voice_agent_jwt_issuer
@@ -136,7 +136,7 @@ def create_verification_token(
     patient_id: UUID,
 ) -> tuple[str, str, datetime]:
     """Create a short-lived signed X-Verification-Token bound to call, patient, and tenant."""
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     expires_at = now + timedelta(seconds=settings.verification_token_ttl_seconds)
     jti = uuid4().hex
     payload = {
@@ -173,7 +173,7 @@ def decode_verification_token(token: str, settings: Settings) -> VerificationCla
             hospital_id=UUID(str(payload["hospital_id"])),
             call_id=UUID(str(payload["call_id"])),
             patient_id=UUID(str(payload["patient_id"])),
-            expires_at=datetime.fromtimestamp(int(payload["exp"]), tz=timezone.utc),
+            expires_at=datetime.fromtimestamp(int(payload["exp"]), tz=UTC),
         )
     except Exception as exc:
         raise AppError(
@@ -194,7 +194,7 @@ def generate_salt() -> str:
 
 def hash_otp(otp_code: str, salt: str) -> str:
     """Hash OTP using SHA-256 with per-challenge salt (never store raw OTP)."""
-    return hashlib.sha256(f"{salt}:{otp_code}".encode("utf-8")).hexdigest()
+    return hashlib.sha256(f"{salt}:{otp_code}".encode()).hexdigest()
 
 
 def verify_otp_hash(otp_code: str, salt: str, expected_hash: str) -> bool:

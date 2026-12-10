@@ -1,7 +1,7 @@
 """FastAPI dependency injection for auth, tenant scoping, and PHI verification."""
 
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from uuid import UUID
 
 from fastapi import Depends, Header, status
@@ -81,6 +81,24 @@ def require_scopes(*required_scopes: str):
     return _check_scopes
 
 
+def require_any_scope(*allowed_scopes: str):
+    """Enforce that the caller holds at least one of the allowed scopes."""
+
+    async def _check_any_scope(
+        principal: ServicePrincipal = Depends(get_service_principal),
+    ) -> ServicePrincipal:
+        if not set(allowed_scopes).intersection(principal.scopes):
+            raise AppError(
+                status.HTTP_403_FORBIDDEN,
+                "INSUFFICIENT_ROLE",
+                "Service token lacks required scopes.",
+                {"allowed_scopes": list(allowed_scopes)},
+            )
+        return principal
+
+    return _check_any_scope
+
+
 async def get_tenant_context(
     x_hospital_id: UUID = Header(..., alias="X-Hospital-ID"),
     x_branch_id: UUID | None = Header(default=None, alias="X-Branch-ID"),
@@ -142,7 +160,7 @@ async def _validate_verification_header(
         )
     )
     session_row = result.scalar_one_or_none()
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     if session_row is None or session_row.revoked_at is not None:
         raise AppError(
             status.HTTP_403_FORBIDDEN,
@@ -151,7 +169,7 @@ async def _validate_verification_header(
         )
     exp = session_row.expires_at
     if exp.tzinfo is None:
-        exp = exp.replace(tzinfo=timezone.utc)
+        exp = exp.replace(tzinfo=UTC)
     if exp <= now:
         raise AppError(
             status.HTTP_403_FORBIDDEN,

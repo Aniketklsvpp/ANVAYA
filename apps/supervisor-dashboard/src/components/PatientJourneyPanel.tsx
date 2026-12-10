@@ -1,4 +1,7 @@
 import { JOURNEY_STAGE_ORDER, type CallSessionRecord } from "../types/supervisor";
+import { formatShortId, formatStageLabel, formatTimestampLabel } from "../utils/formatters";
+import { IconActivity, IconAlertTriangle, IconCheckCircle, IconClock, IconShieldCheck } from "./ui/Icons";
+import { EmptyState, StatusBadge } from "./ui/UiPrimitives";
 
 interface PatientJourneyPanelProps {
   call: CallSessionRecord | null;
@@ -9,7 +12,11 @@ export function PatientJourneyPanel({ call }: PatientJourneyPanelProps) {
     return (
       <section className="panel" aria-label="Patient Journey">
         <h2 className="panel-title">Patient Journey</h2>
-        <div className="empty-state">Select a call to inspect its patient journey.</div>
+        <EmptyState
+          icon={<IconActivity size={20} />}
+          title="No call selected"
+          description="Select a call to inspect its patient journey stages and transition timeline."
+        />
       </section>
     );
   }
@@ -19,12 +26,21 @@ export function PatientJourneyPanel({ call }: PatientJourneyPanelProps) {
   return (
     <section className="panel" aria-label="Patient Journey">
       <div className="panel-header">
-        <h2 className="panel-title">Patient Journey — {call.callRef}</h2>
-        <span className="badge badge-neutral">
+        <div>
+          <h2 className="panel-title" title={call.callRef}>
+            Patient Journey — {formatShortId(call.callRef)}
+          </h2>
+          <p className="panel-subtitle">Canonical orchestration milestones recorded in PostgreSQL.</p>
+        </div>
+        <StatusBadge
+          tone={call.patientVerified ? "ok" : "neutral"}
+          icon={call.patientVerified ? <IconShieldCheck size={12} /> : undefined}
+          preserveCase
+        >
           {call.patientVerified
             ? call.verifiedPatientRef ?? "Verified"
             : "Unverified Caller"}
-        </span>
+        </StatusBadge>
       </div>
 
       <div className="journey-track">
@@ -39,9 +55,24 @@ export function PatientJourneyPanel({ call }: PatientJourneyPanelProps) {
               ? "journey-step visited"
               : "journey-step";
 
+          const icon = isCurrent ? (
+            stage === "escalation" ? (
+              <IconAlertTriangle size={12} />
+            ) : (
+              <IconActivity size={12} />
+            )
+          ) : isVisited ? (
+            <IconCheckCircle size={12} />
+          ) : (
+            <IconClock size={12} />
+          );
+
           return (
             <div key={stage} className={cls}>
-              <div>{stage.replace(/_/g, " ")}</div>
+              <div style={{ display: "inline-flex", alignItems: "center", gap: 5 }}>
+                {icon}
+                <span>{formatStageLabel(stage)}</span>
+              </div>
             </div>
           );
         })}
@@ -51,26 +82,20 @@ export function PatientJourneyPanel({ call }: PatientJourneyPanelProps) {
         <div className="kpi-label" style={{ marginBottom: 6 }}>
           Stage History
         </div>
-        {call.journeyHistory.map((evt, idx) => (
-          <div
-            key={`${evt.stage}-${idx}`}
-            style={{
-              display: "flex",
-              gap: 12,
-              padding: "4px 0",
-              borderBottom: "1px solid #f1f5f9",
-              fontSize: 12,
-            }}
-          >
-            <span className="mono" style={{ color: "var(--text-muted)" }}>
-              {evt.timestamp}
-            </span>
-            <strong>{evt.stage.replace(/_/g, " ")}</strong>
-            <span>{evt.note}</span>
-          </div>
-        ))}
+        {call.journeyHistory.length === 0 ? (
+          <div className="empty-state">No stage transition events recorded yet.</div>
+        ) : (
+          call.journeyHistory.map((evt, idx) => (
+            <div key={`${evt.stage}-${idx}`} className="journey-history-row">
+              <span className="mono muted-text" title={evt.timestamp}>
+                {formatTimestampLabel(evt.timestamp)}
+              </span>
+              <strong>{formatStageLabel(evt.stage)}</strong>
+              <span>{evt.note}</span>
+            </div>
+          ))
+        )}
       </div>
     </section>
   );
 }
-

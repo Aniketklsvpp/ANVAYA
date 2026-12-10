@@ -6,13 +6,23 @@ from dataclasses import dataclass
 
 from anvaya_voice.config import ConfigurationError, VoiceAgentConfig
 from anvaya_voice.providers.base import LLMProvider, STTProvider, TTSProvider
-from anvaya_voice.providers.llm import GeminiLLMProvider, MockLLMProvider
-from anvaya_voice.providers.stt import DeepgramSTTProvider, GoogleSTTProvider, MockSTTProvider
+from anvaya_voice.providers.llm import (
+    GeminiLLMProvider,
+    MockLLMProvider,
+    OllamaLLMProvider,
+)
+from anvaya_voice.providers.stt import (
+    DeepgramSTTProvider,
+    FasterWhisperSTTProvider,
+    GoogleSTTProvider,
+    MockSTTProvider,
+)
 from anvaya_voice.providers.tts import (
     CartesiaTTSProvider,
     ElevenLabsTTSProvider,
     GoogleTTSProvider,
     MockTTSProvider,
+    WindowsSapiTTSProvider,
 )
 
 
@@ -25,6 +35,14 @@ class ProviderBundle:
 
 def build_providers(config: VoiceAgentConfig, *, allow_mock_llm: bool = True) -> ProviderBundle:
     """Instantiate configured STT, TTS, and LLM providers without hardcoded secrets."""
+    if config.mode != "livekit" and config.backend.mode != "mock" and (
+        config.speech.stt_provider == "faster_whisper"
+        or config.speech.tts_provider == "windows_sapi"
+        or config.llm.provider == "ollama"
+    ):
+        raise ConfigurationError(
+            "Local voice providers require ANVAYA_BACKEND_MODE=mock outside the LiveKit worker."
+        )
     stt = _build_stt(config)
     tts = _build_tts(config)
     llm = _build_llm(config, allow_mock_llm=allow_mock_llm)
@@ -39,6 +57,12 @@ def _build_stt(config: VoiceAgentConfig) -> STTProvider:
         return DeepgramSTTProvider(api_key=config.speech.deepgram_api_key)
     if name == "google":
         return GoogleSTTProvider(credentials_path=config.speech.google_credentials_path)
+    if name == "faster_whisper":
+        return FasterWhisperSTTProvider(
+            model_name=config.speech.local_stt_model,
+            compute_type=config.speech.local_stt_compute_type,
+            timeout_seconds=config.speech.local_stt_timeout_seconds,
+        )
     raise ConfigurationError(f"Unsupported ANVAYA_STT_PROVIDER: {name!r}")
 
 
@@ -52,14 +76,30 @@ def _build_tts(config: VoiceAgentConfig) -> TTSProvider:
         return ElevenLabsTTSProvider(api_key=config.speech.elevenlabs_api_key)
     if name == "google":
         return GoogleTTSProvider(credentials_path=config.speech.google_credentials_path)
+    if name == "windows_sapi":
+        return WindowsSapiTTSProvider(
+            default_language=config.speech.local_tts_language,
+            timeout_seconds=config.speech.local_tts_timeout_seconds,
+        )
     raise ConfigurationError(f"Unsupported ANVAYA_TTS_PROVIDER: {name!r}")
 
 
 def _build_llm(config: VoiceAgentConfig, *, allow_mock_llm: bool) -> LLMProvider:
-    if config.gemini.is_configured:
+    provider = config.llm.provider
+    if provider == "auto":
+        provider = (
+            "gemini"
+            if config.mode == "livekit" and config.gemini.is_configured
+            else "mock"
+        )
+    if provider == "ollama":
+        return OllamaLLMProvider(config.llm)
+    if provider == "gemini":
+        config.gemini.require_configured()
         return GeminiLLMProvider(api_key=config.gemini.api_key, model=config.gemini.model)
-    if allow_mock_llm and config.mode == "local_mock":
+    if provider == "mock" and allow_mock_llm and config.mode != "livekit":
         return MockLLMProvider()
-    config.gemini.require_configured()
-    return MockLLMProvider()  # unreachable
+    if provider == "mock":
+        raise ConfigurationError("Mock LLM providers cannot be selected in live mode.")
+    raise ConfigurationError(f"Unsupported ANVAYA_LLM_PROVIDER: {provider!r}")
 

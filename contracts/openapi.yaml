@@ -52,6 +52,8 @@ tags:
     description: Q. Patient notifications
   - name: Dashboard
     description: R & S. Supervisor dashboard snapshots and real-time SSE stream
+  - name: Patient Receptionist
+    description: Local-only browser receptionist with short-lived scoped sessions
 
 security:
   - BearerAuth: []
@@ -335,6 +337,56 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/PatientProfile"
+        "401":
+          $ref: "#/components/responses/UnauthorizedError"
+        "403":
+          $ref: "#/components/responses/ForbiddenError"
+        "404":
+          $ref: "#/components/responses/NotFoundError"
+
+  /patients/{patient_id}/communication-preferences:
+    get:
+      tags: [Patients]
+      summary: Get patient communication consent and channel opt-in preferences
+      operationId: getCommunicationPreferences
+      parameters:
+        - $ref: "#/components/parameters/HospitalIdHeader"
+        - $ref: "#/components/parameters/PatientIdPath"
+        - $ref: "#/components/parameters/VerificationTokenHeaderOptional"
+      responses:
+        "200":
+          description: Patient communication preferences
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CommunicationPreferencesResponse"
+        "401":
+          $ref: "#/components/responses/UnauthorizedError"
+        "403":
+          $ref: "#/components/responses/ForbiddenError"
+        "404":
+          $ref: "#/components/responses/NotFoundError"
+    patch:
+      tags: [Patients]
+      summary: Update patient communication consent or opt-out preferences
+      operationId: updateCommunicationPreferences
+      parameters:
+        - $ref: "#/components/parameters/HospitalIdHeader"
+        - $ref: "#/components/parameters/PatientIdPath"
+        - $ref: "#/components/parameters/VerificationTokenHeaderOptional"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateCommunicationPreferencesRequest"
+      responses:
+        "200":
+          description: Updated patient communication preferences
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CommunicationPreferencesResponse"
         "401":
           $ref: "#/components/responses/UnauthorizedError"
         "403":
@@ -751,6 +803,260 @@ paths:
         "409":
           $ref: "#/components/responses/ConflictError"
 
+  /knowledge/status:
+    get:
+      tags: [Knowledge]
+      summary: Get RAG knowledge subsystem readiness and coverage
+      operationId: getKnowledgeStatus
+      parameters:
+        - $ref: "#/components/parameters/HospitalIdHeader"
+      responses:
+        "200":
+          description: Knowledge subsystem diagnostics
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/KnowledgeSubsystemStatusResponse"
+        "401":
+          $ref: "#/components/responses/UnauthorizedError"
+        "403":
+          $ref: "#/components/responses/ForbiddenError"
+
+  /knowledge/documents:
+    get:
+      tags: [Knowledge]
+      summary: List hospital knowledge documents for supervisor review
+      operationId: listKnowledgeDocuments
+      parameters:
+        - $ref: "#/components/parameters/HospitalIdHeader"
+        - $ref: "#/components/parameters/BranchIdHeaderOptional"
+        - name: status
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [UPLOADED, PENDING_APPROVAL, APPROVED, REJECTED, ARCHIVED]
+        - name: category
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [GENERAL, VISITING_HOURS, PREPARATION, INSURANCE, DIRECTIONS, BILLING_POLICY]
+      responses:
+        "200":
+          description: Knowledge document list
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/KnowledgeDocumentListResponse"
+        "401":
+          $ref: "#/components/responses/UnauthorizedError"
+        "403":
+          $ref: "#/components/responses/ForbiddenError"
+    post:
+      tags: [Knowledge]
+      summary: Ingest a new hospital knowledge document (requires explicit approval before retrieval)
+      operationId: ingestKnowledgeDocument
+      parameters:
+        - $ref: "#/components/parameters/HospitalIdHeader"
+        - $ref: "#/components/parameters/BranchIdHeaderOptional"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/KnowledgeDocumentIngestRequest"
+      responses:
+        "201":
+          description: Document ingested and chunked (unapproved)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/KnowledgeDocumentRecord"
+        "401":
+          $ref: "#/components/responses/UnauthorizedError"
+        "403":
+          $ref: "#/components/responses/ForbiddenError"
+        "409":
+          $ref: "#/components/responses/ConflictError"
+        "422":
+          $ref: "#/components/responses/ValidationError"
+
+  /knowledge/documents/upload:
+    post:
+      tags: [Knowledge]
+      summary: Upload a TXT or Markdown hospital policy file
+      operationId: uploadKnowledgeDocument
+      parameters:
+        - $ref: "#/components/parameters/HospitalIdHeader"
+        - $ref: "#/components/parameters/BranchIdHeaderOptional"
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [file, title, category]
+              properties:
+                file:
+                  type: string
+                  format: binary
+                title:
+                  type: string
+                category:
+                  type: string
+                language:
+                  type: string
+                  default: "en"
+                branch_id:
+                  type: string
+                  format: uuid
+                  nullable: true
+                submit_for_approval:
+                  type: boolean
+                  default: true
+      responses:
+        "201":
+          description: File validated, chunked, and saved
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/KnowledgeDocumentRecord"
+        "401":
+          $ref: "#/components/responses/UnauthorizedError"
+        "403":
+          $ref: "#/components/responses/ForbiddenError"
+        "409":
+          $ref: "#/components/responses/ConflictError"
+        "422":
+          $ref: "#/components/responses/ValidationError"
+
+  /knowledge/documents/{document_id}:
+    get:
+      tags: [Knowledge]
+      summary: Retrieve detailed knowledge document status and chunk metadata
+      operationId: getKnowledgeDocument
+      parameters:
+        - $ref: "#/components/parameters/HospitalIdHeader"
+        - name: document_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: Detailed knowledge document record
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/KnowledgeDocumentRecord"
+        "401":
+          $ref: "#/components/responses/UnauthorizedError"
+        "403":
+          $ref: "#/components/responses/ForbiddenError"
+        "404":
+          $ref: "#/components/responses/NotFoundError"
+
+  /knowledge/documents/{document_id}/submit:
+    post:
+      tags: [Knowledge]
+      summary: Submit an uploaded or rejected knowledge document for approval
+      operationId: submitKnowledgeDocument
+      parameters:
+        - $ref: "#/components/parameters/HospitalIdHeader"
+        - name: document_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: Document moved to PENDING_APPROVAL
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/KnowledgeDocumentRecord"
+        "401":
+          $ref: "#/components/responses/UnauthorizedError"
+        "403":
+          $ref: "#/components/responses/ForbiddenError"
+        "404":
+          $ref: "#/components/responses/NotFoundError"
+        "409":
+          $ref: "#/components/responses/ConflictError"
+
+  /knowledge/documents/{document_id}/review:
+    post:
+      tags: [Knowledge]
+      summary: Approve, reject, or archive a knowledge document
+      operationId: reviewKnowledgeDocument
+      parameters:
+        - $ref: "#/components/parameters/HospitalIdHeader"
+        - name: document_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/KnowledgeDocumentReviewRequest"
+      responses:
+        "200":
+          description: Updated document approval state
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/KnowledgeDocumentRecord"
+        "401":
+          $ref: "#/components/responses/UnauthorizedError"
+        "403":
+          $ref: "#/components/responses/ForbiddenError"
+        "404":
+          $ref: "#/components/responses/NotFoundError"
+        "409":
+          $ref: "#/components/responses/ConflictError"
+
+  /knowledge/documents/{document_id}/reingest:
+    post:
+      tags: [Knowledge]
+      summary: Re-ingest updated content into a new unapproved version
+      operationId: reingestKnowledgeDocument
+      parameters:
+        - $ref: "#/components/parameters/HospitalIdHeader"
+        - name: document_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/KnowledgeDocumentReingestRequest"
+      responses:
+        "200":
+          description: Document re-chunked under incremented version
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/KnowledgeDocumentRecord"
+        "401":
+          $ref: "#/components/responses/UnauthorizedError"
+        "403":
+          $ref: "#/components/responses/ForbiddenError"
+        "404":
+          $ref: "#/components/responses/NotFoundError"
+        "422":
+          $ref: "#/components/responses/ValidationError"
+
   /knowledge/query:
     post:
       tags: [Knowledge]
@@ -1013,6 +1319,38 @@ paths:
           $ref: "#/components/responses/ServiceUnavailableError"
 
   /notifications:
+    get:
+      tags: [Notifications]
+      summary: List notifications and delivery history for tenant hospital
+      operationId: listNotifications
+      parameters:
+        - $ref: "#/components/parameters/HospitalIdHeader"
+        - name: patient_id
+          in: query
+          required: false
+          schema:
+            type: string
+            format: uuid
+        - name: status
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            default: 50
+      responses:
+        "200":
+          description: Tenant notifications list
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NotificationListResponse"
+        "401":
+          $ref: "#/components/responses/UnauthorizedError"
     post:
       tags: [Notifications]
       summary: Send or schedule a patient notification
@@ -1041,6 +1379,217 @@ paths:
           $ref: "#/components/responses/NotFoundError"
         "422":
           $ref: "#/components/responses/ValidationError"
+
+  /notifications/readiness:
+    get:
+      tags: [Notifications]
+      summary: Get messaging channels readiness (WhatsApp Cloud API, SMS, Email)
+      operationId: getNotificationReadiness
+      responses:
+        "200":
+          description: Notification readiness summary
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NotificationReadinessResponse"
+        "401":
+          $ref: "#/components/responses/UnauthorizedError"
+
+  /notifications/{notification_id}/retry:
+    post:
+      tags: [Notifications]
+      summary: Retry a failed or retry-pending notification
+      operationId: retryNotification
+      parameters:
+        - $ref: "#/components/parameters/HospitalIdHeader"
+        - name: notification_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: Updated notification status after retry
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NotificationResponse"
+        "401":
+          $ref: "#/components/responses/UnauthorizedError"
+        "403":
+          $ref: "#/components/responses/ForbiddenError"
+        "404":
+          $ref: "#/components/responses/NotFoundError"
+        "409":
+          $ref: "#/components/responses/ConflictError"
+
+  /notifications/webhooks/whatsapp:
+    get:
+      tags: [Notifications]
+      summary: Meta WhatsApp Cloud API webhook verification challenge
+      operationId: verifyWhatsappWebhook
+      security: []
+      parameters:
+        - name: hub.mode
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: hub.verify_token
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: hub.challenge
+          in: query
+          required: false
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Challenge echoed
+          content:
+            text/plain:
+              schema:
+                type: string
+        "403":
+          $ref: "#/components/responses/ForbiddenError"
+
+  /notifications/webhooks/delivery:
+    post:
+      tags: [Notifications]
+      summary: Signed delivery status callback webhook
+      operationId: handleDeliveryWebhook
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/NotificationDeliveryWebhookRequest"
+      responses:
+        "200":
+          description: Delivery status processed
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NotificationDeliveryWebhookResponse"
+        "401":
+          $ref: "#/components/responses/UnauthorizedError"
+
+  /telephony/readiness:
+    get:
+      tags: [Telephony]
+      summary: Get 5-tier telephony & LiveKit SIP readiness status
+      operationId: getTelephonyReadiness
+      parameters:
+        - $ref: "#/components/parameters/HospitalIdHeader"
+      responses:
+        "200":
+          description: Telephony readiness summary
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TelephonyReadinessResponse"
+        "401":
+          $ref: "#/components/responses/UnauthorizedError"
+        "403":
+          $ref: "#/components/responses/ForbiddenError"
+
+  /telephony/webhooks/inbound:
+    post:
+      tags: [Telephony]
+      summary: Signed inbound telephony call event webhook with replay guard
+      operationId: receiveInboundTelephonyWebhook
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/InboundTelephonyWebhookRequest"
+      responses:
+        "200":
+          description: Telephony event handled
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/InboundTelephonyWebhookResponse"
+        "401":
+          $ref: "#/components/responses/UnauthorizedError"
+
+  /telephony/escalations/{escalation_id}/transfer:
+    post:
+      tags: [Telephony]
+      summary: Request human call transfer for an open escalation
+      operationId: requestEscalationTransfer
+      parameters:
+        - $ref: "#/components/parameters/HospitalIdHeader"
+        - name: escalation_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/TransferRequestPayload"
+      responses:
+        "200":
+          description: Transfer requested or failed with structured fallback
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TransferStatusResponse"
+        "401":
+          $ref: "#/components/responses/UnauthorizedError"
+        "403":
+          $ref: "#/components/responses/ForbiddenError"
+        "404":
+          $ref: "#/components/responses/NotFoundError"
+
+  /telephony/webhooks/transfer-status:
+    post:
+      tags: [Telephony]
+      summary: Signed callback updating transfer lifecycle state
+      operationId: receiveTransferStatusWebhook
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/TransferWebhookStatusRequest"
+      responses:
+        "200":
+          description: Transfer status updated
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TransferStatusResponse"
+        "401":
+          $ref: "#/components/responses/UnauthorizedError"
+
+  /his/readiness:
+    get:
+      tags: [HIS]
+      summary: Get HIS/EMR adapter readiness (Local DB vs FHIR R4)
+      operationId: getHisStatus
+      parameters:
+        - $ref: "#/components/parameters/HospitalIdHeader"
+      responses:
+        "200":
+          description: HIS readiness status
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HISReadinessResponse"
+        "401":
+          $ref: "#/components/responses/UnauthorizedError"
 
   /dashboard/overview:
     get:
@@ -1191,6 +1740,394 @@ paths:
           $ref: "#/components/responses/UnauthorizedError"
         "403":
           $ref: "#/components/responses/ForbiddenError"
+
+  /receptionist/sessions:
+    post:
+      tags: [Patient Receptionist]
+      summary: Start a local receptionist session
+      description: Loopback-only. Returns a short-lived token scoped to this session.
+      operationId: startReceptionSession
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [hospital_id, branch_id]
+              properties:
+                hospital_id: {type: string, format: uuid}
+                branch_id: {type: string, format: uuid}
+                language: {type: string, default: en}
+      responses:
+        "201":
+          description: Session started
+          content:
+            application/json:
+              schema: {type: object}
+        "403":
+          $ref: "#/components/responses/ForbiddenError"
+
+  /receptionist/sessions/language:
+    patch:
+      tags: [Patient Receptionist]
+      summary: Switch active receptionist session language without resetting session state
+      operationId: updateReceptionSessionLanguage
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [language]
+              properties:
+                language: {type: string, enum: [en, hi, kn, hinglish, kanglish]}
+      responses:
+        "200":
+          description: Updated session language and honest per-language TTS readiness
+          content:
+            application/json:
+              schema: {type: object}
+        "401":
+          $ref: "#/components/responses/UnauthorizedError"
+
+  /receptionist/providers:
+    get:
+      tags: [Patient Receptionist]
+      summary: Get local AI and speech provider readiness
+      operationId: getReceptionProviderStatus
+      responses:
+        "200":
+          description: Availability of local LLM, STT, and TTS
+          content:
+            application/json:
+              schema: {type: object}
+        "401":
+          $ref: "#/components/responses/UnauthorizedError"
+
+  /receptionist/turns:
+    post:
+      tags: [Patient Receptionist]
+      summary: Classify a patient turn and orchestrate safe receptionist actions
+      operationId: handleReceptionTurn
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [text]
+              properties:
+                text: {type: string, maxLength: 4000}
+                language: {type: string}
+      responses:
+        "200":
+          description: Reply, intent, escalation state, and any validated availability slots
+          content:
+            application/json:
+              schema: {type: object}
+        "401":
+          $ref: "#/components/responses/UnauthorizedError"
+
+  /receptionist/patients/lookup:
+    post:
+      tags: [Patient Receptionist]
+      summary: Look up a patient without disclosing identity
+      operationId: lookupReceptionPatient
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                phone_number: {type: string}
+                mrn: {type: string}
+                email: {type: string, format: email}
+      responses:
+        "200":
+          description: Match state and masked verification destination
+          content:
+            application/json:
+              schema: {type: object}
+        "401":
+          $ref: "#/components/responses/UnauthorizedError"
+
+  /receptionist/patients/verification/start:
+    post:
+      tags: [Patient Receptionist]
+      summary: Start a returning-patient verification challenge
+      operationId: startReceptionPatientVerification
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                method: {type: string, enum: [SMS_OTP, EMAIL_OTP, WHATSAPP_OTP]}
+      responses:
+        "200":
+          description: Verification challenge started
+          content:
+            application/json:
+              schema: {type: object}
+        "401":
+          $ref: "#/components/responses/UnauthorizedError"
+
+  /receptionist/patients/verification/{verification_id}/demo-code:
+    get:
+      tags: [Patient Receptionist]
+      summary: Read the explicitly local-only demo OTP inbox
+      operationId: getReceptionDemoCode
+      parameters:
+        - name: verification_id
+          in: path
+          required: true
+          schema: {type: string, format: uuid}
+      responses:
+        "200":
+          description: One-time code with a warning that no message was sent
+          content:
+            application/json:
+              schema: {type: object}
+        "404":
+          $ref: "#/components/responses/NotFoundError"
+
+  /receptionist/patients/verification/verify:
+    post:
+      tags: [Patient Receptionist]
+      summary: Verify the patient challenge for this session
+      operationId: verifyReceptionPatient
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [otp_code]
+              properties:
+                otp_code: {type: string, minLength: 4, maxLength: 8}
+      responses:
+        "200":
+          description: Verified patient-safe display status; no verification token is returned
+          content:
+            application/json:
+              schema: {type: object}
+        "401":
+          $ref: "#/components/responses/UnauthorizedError"
+
+  /receptionist/patients/register:
+    post:
+      tags: [Patient Receptionist]
+      summary: Register a new patient after consent and explicit confirmation
+      operationId: registerReceptionPatient
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [full_name, date_of_birth, gender, phone_number, consent_recorded, explicit_confirmation]
+              properties:
+                full_name: {type: string}
+                date_of_birth: {type: string, format: date}
+                gender: {type: string}
+                phone_number: {type: string}
+                email: {type: string, format: email, nullable: true}
+                consent_recorded: {type: boolean}
+                explicit_confirmation: {type: boolean}
+      responses:
+        "201":
+          description: Registration and verification completed
+          content:
+            application/json:
+              schema: {type: object}
+        "401":
+          $ref: "#/components/responses/UnauthorizedError"
+
+  /receptionist/departments:
+    get:
+      tags: [Patient Receptionist]
+      summary: List departments available to the local receptionist
+      operationId: listReceptionDepartments
+      responses:
+        "200":
+          description: Hospital departments
+          content:
+            application/json:
+              schema: {type: object}
+        "401":
+          $ref: "#/components/responses/UnauthorizedError"
+
+  /receptionist/doctors:
+    get:
+      tags: [Patient Receptionist]
+      summary: List doctors accepting new patients
+      operationId: listReceptionDoctors
+      parameters:
+        - name: department_id
+          in: query
+          required: false
+          schema: {type: string, format: uuid}
+      responses:
+        "200":
+          description: Doctors and specialties
+          content:
+            application/json:
+              schema: {type: object}
+        "401":
+          $ref: "#/components/responses/UnauthorizedError"
+
+  /receptionist/availability:
+    get:
+      tags: [Patient Receptionist]
+      summary: Check live appointment availability
+      operationId: getReceptionAvailability
+      parameters:
+        - name: date_from
+          in: query
+          required: true
+          schema: {type: string, format: date}
+        - name: date_to
+          in: query
+          required: true
+          schema: {type: string, format: date}
+        - name: department_id
+          in: query
+          required: false
+          schema: {type: string, format: uuid}
+        - name: doctor_id
+          in: query
+          required: false
+          schema: {type: string, format: uuid}
+      responses:
+        "200":
+          description: Available slots from the appointment service
+          content:
+            application/json:
+              schema: {type: object}
+        "401":
+          $ref: "#/components/responses/UnauthorizedError"
+
+  /receptionist/patients/appointments:
+    get:
+      tags: [Patient Receptionist]
+      summary: List appointments for the verified patient
+      operationId: listReceptionPatientAppointments
+      responses:
+        "200":
+          description: Verified patient's appointments
+          content:
+            application/json:
+              schema: {type: object}
+        "401":
+          $ref: "#/components/responses/UnauthorizedError"
+        "403":
+          $ref: "#/components/responses/ForbiddenError"
+
+  /receptionist/appointments:
+    post:
+      tags: [Patient Receptionist]
+      summary: Book a selected slot after explicit patient confirmation
+      operationId: bookReceptionAppointment
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [slot_id, consultation_type, explicit_confirmation]
+              properties:
+                slot_id: {type: string, format: uuid}
+                consultation_type: {type: string}
+                visit_reason: {type: string, nullable: true}
+                explicit_confirmation: {type: boolean}
+      responses:
+        "201":
+          description: Appointment and notification delivery status
+          content:
+            application/json:
+              schema: {type: object}
+        "401":
+          $ref: "#/components/responses/UnauthorizedError"
+        "403":
+          $ref: "#/components/responses/ForbiddenError"
+
+  /receptionist/assistance:
+    post:
+      tags: [Patient Receptionist]
+      summary: Create a staff escalation at the patient's request
+      operationId: requestReceptionHumanAssistance
+      responses:
+        "201":
+          description: Escalation recorded
+          content:
+            application/json:
+              schema: {type: object}
+        "401":
+          $ref: "#/components/responses/UnauthorizedError"
+
+  /receptionist/speech/transcribe:
+    post:
+      tags: [Patient Receptionist]
+      summary: Transcribe recorded audio using local faster-whisper
+      operationId: transcribeReceptionSpeech
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [audio]
+              properties:
+                audio: {type: string, format: binary}
+      responses:
+        "200":
+          description: Local transcription result
+          content:
+            application/json:
+              schema: {type: object}
+        "503":
+          $ref: "#/components/responses/ServiceUnavailableError"
+
+  /receptionist/speech/synthesize:
+    post:
+      tags: [Patient Receptionist]
+      summary: Synthesize spoken response using local Windows SAPI
+      operationId: synthesizeReceptionSpeech
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [text]
+              properties:
+                text: {type: string, maxLength: 2000}
+                language: {type: string}
+      responses:
+        "200":
+          description: Local WAV audio
+          content:
+            audio/wav:
+              schema: {type: string, format: binary}
+        "503":
+          $ref: "#/components/responses/ServiceUnavailableError"
+
+  /receptionist/sessions/end:
+    post:
+      tags: [Patient Receptionist]
+      summary: End the local receptionist session and call journey
+      operationId: endReceptionSession
+      responses:
+        "200":
+          description: Session ended
+          content:
+            application/json:
+              schema: {type: object}
+        "401":
+          $ref: "#/components/responses/UnauthorizedError"
 
 components:
   securitySchemes:
@@ -2221,6 +3158,19 @@ components:
         last_verified_at:
           type: string
           format: date-time
+        section_heading:
+          type: string
+          nullable: true
+        page_number:
+          type: integer
+          nullable: true
+        chunk_id:
+          type: string
+          format: uuid
+          nullable: true
+        retrieval_mode:
+          type: string
+          nullable: true
 
     KnowledgeQueryResponse:
       type: object
@@ -2239,6 +3189,203 @@ components:
           type: string
           nullable: true
           example: "No approved hospital policy found for this query; offer human desk transfer."
+        retrieval_mode:
+          type: string
+          enum: [hybrid, keyword, vector, none]
+          nullable: true
+
+    KnowledgeDocumentIngestRequest:
+      type: object
+      required: [title, category, content]
+      properties:
+        title:
+          type: string
+          minLength: 3
+          maxLength: 200
+        category:
+          type: string
+          enum: [GENERAL, VISITING_HOURS, PREPARATION, INSURANCE, DIRECTIONS, BILLING_POLICY]
+        language:
+          type: string
+          default: "en"
+        content:
+          type: string
+        source_format:
+          type: string
+          enum: [txt, md, text]
+          default: "md"
+        source_filename:
+          type: string
+          nullable: true
+        branch_id:
+          type: string
+          format: uuid
+          nullable: true
+        submit_for_approval:
+          type: boolean
+          default: true
+
+    KnowledgeDocumentReingestRequest:
+      type: object
+      required: [content]
+      properties:
+        title:
+          type: string
+          nullable: true
+        content:
+          type: string
+        source_format:
+          type: string
+          enum: [txt, md, text]
+          default: "md"
+        source_filename:
+          type: string
+          nullable: true
+
+    KnowledgeDocumentReviewRequest:
+      type: object
+      required: [action]
+      properties:
+        action:
+          type: string
+          enum: [APPROVE, REJECT, ARCHIVE]
+        rejection_reason:
+          type: string
+          nullable: true
+
+    KnowledgeChunkSummary:
+      type: object
+      required: [chunk_id, chunk_index, document_version, token_count, has_embedding, content_preview]
+      properties:
+        chunk_id:
+          type: string
+          format: uuid
+        chunk_index:
+          type: integer
+        document_version:
+          type: integer
+        section_heading:
+          type: string
+          nullable: true
+        page_number:
+          type: integer
+          nullable: true
+        token_count:
+          type: integer
+        has_embedding:
+          type: boolean
+        embedding_model:
+          type: string
+          nullable: true
+        embedding_dimensions:
+          type: integer
+          nullable: true
+        content_preview:
+          type: string
+
+    KnowledgeDocumentRecord:
+      type: object
+      required: [document_id, hospital_id, title, category, language, status, is_approved, version, source_format, chunk_count, embedded_chunk_count, ingested_at, last_verified_at]
+      properties:
+        document_id:
+          type: string
+          format: uuid
+        hospital_id:
+          type: string
+          format: uuid
+        branch_id:
+          type: string
+          format: uuid
+          nullable: true
+        title:
+          type: string
+        category:
+          type: string
+        language:
+          type: string
+        status:
+          type: string
+          enum: [UPLOADED, PENDING_APPROVAL, APPROVED, REJECTED, ARCHIVED]
+        is_approved:
+          type: boolean
+        version:
+          type: integer
+        source_format:
+          type: string
+        source_filename:
+          type: string
+          nullable: true
+        chunk_count:
+          type: integer
+        embedded_chunk_count:
+          type: integer
+        submitted_by:
+          type: string
+          nullable: true
+        approved_by:
+          type: string
+          nullable: true
+        rejection_reason:
+          type: string
+          nullable: true
+        ingestion_error:
+          type: string
+          nullable: true
+        prompt_injection_warnings:
+          type: array
+          items:
+            type: string
+        ingested_at:
+          type: string
+          format: date-time
+        last_verified_at:
+          type: string
+          format: date-time
+        chunks:
+          type: array
+          nullable: true
+          items:
+            $ref: "#/components/schemas/KnowledgeChunkSummary"
+
+    KnowledgeDocumentListResponse:
+      type: object
+      required: [documents]
+      properties:
+        documents:
+          type: array
+          items:
+            $ref: "#/components/schemas/KnowledgeDocumentRecord"
+
+    KnowledgeSubsystemStatusResponse:
+      type: object
+      required: [pgvector_available, pgvector_installed, pgvector_activation_hint, embedding_provider, embedding_model, embedding_dimensions, embeddings_ready, keyword_fallback_active, total_documents, approved_documents, pending_documents, total_chunks, embedded_chunks_matching_model]
+      properties:
+        pgvector_available:
+          type: boolean
+        pgvector_installed:
+          type: boolean
+        pgvector_activation_hint:
+          type: string
+        embedding_provider:
+          type: string
+        embedding_model:
+          type: string
+        embedding_dimensions:
+          type: integer
+        embeddings_ready:
+          type: boolean
+        keyword_fallback_active:
+          type: boolean
+        total_documents:
+          type: integer
+        approved_documents:
+          type: integer
+        pending_documents:
+          type: integer
+        total_chunks:
+          type: integer
+        embedded_chunks_matching_model:
+          type: integer
 
     # --- L. Safety Evaluation ---
     SafetyEvaluateRequest:
@@ -2402,6 +3549,21 @@ components:
         resolved_at:
           type: string
           format: date-time
+          nullable: true
+        transfer_state:
+          type: string
+          enum: [NOT_REQUESTED, ESCALATION_CREATED, STAFF_NOTIFIED, TRANSFER_REQUESTED, TRANSFER_ACCEPTED, TRANSFER_COMPLETED, TRANSFER_FAILED]
+        transfer_destination_type:
+          type: string
+          nullable: true
+        transfer_target:
+          type: string
+          nullable: true
+        transfer_provider_ref:
+          type: string
+          nullable: true
+        transfer_failure_reason:
+          type: string
           nullable: true
 
     ResolveEscalationRequest:
@@ -2585,6 +3747,13 @@ components:
           type: string
           format: uuid
           nullable: true
+        appointment_id:
+          type: string
+          format: uuid
+          nullable: true
+        trigger_event:
+          type: string
+          nullable: true
         channel:
           type: string
           enum: [SMS, WHATSAPP, EMAIL]
@@ -2615,12 +3784,324 @@ components:
         channel:
           type: string
           enum: [SMS, WHATSAPP, EMAIL]
+        template_code:
+          type: string
+          nullable: true
         status:
           type: string
-          enum: [QUEUED, SENT, DELIVERED, FAILED]
+          enum: [QUEUED, DISPATCHED, SENT, DELIVERED, FAILED, RETRY_PENDING, CANCELLED]
+        provider_name:
+          type: string
+          nullable: true
+        provider_message_id:
+          type: string
+          nullable: true
+        destination_masked:
+          type: string
+          nullable: true
+        retry_count:
+          type: integer
+          default: 0
+        last_error:
+          type: string
+          nullable: true
+        delivered_at:
+          type: string
+          format: date-time
+          nullable: true
+        trigger_event:
+          type: string
+          nullable: true
+        appointment_id:
+          type: string
+          format: uuid
+          nullable: true
         created_at:
           type: string
           format: date-time
+
+    NotificationListResponse:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/NotificationResponse"
+
+    NotificationDeliveryWebhookRequest:
+      type: object
+      required: [provider_name, provider_message_id, provider_event_id, timestamp_epoch, status]
+      properties:
+        provider_name:
+          type: string
+        provider_message_id:
+          type: string
+        provider_event_id:
+          type: string
+        timestamp_epoch:
+          type: integer
+          minimum: 1
+        status:
+          type: string
+          enum: [DELIVERED, FAILED]
+        error_message:
+          type: string
+          nullable: true
+        delivered_at:
+          type: string
+          format: date-time
+          nullable: true
+
+    NotificationDeliveryWebhookResponse:
+      type: object
+      required: [accepted]
+      properties:
+        accepted:
+          type: boolean
+        matched_notification_id:
+          type: string
+          format: uuid
+          nullable: true
+        status:
+          type: string
+          nullable: true
+
+    NotificationReadinessResponse:
+      type: object
+      required: [notification_provider_mode, event_triggers_enabled, channels, limitations]
+      properties:
+        notification_provider_mode:
+          type: string
+        event_triggers_enabled:
+          type: boolean
+        channels:
+          type: object
+          additionalProperties: true
+        limitations:
+          type: array
+          items:
+            type: string
+
+    CommunicationPreferencesResponse:
+      type: object
+      required: [patient_id, hospital_id, consent_recorded, sms_opt_in, whatsapp_opt_in, email_opt_in]
+      properties:
+        patient_id:
+          type: string
+          format: uuid
+        hospital_id:
+          type: string
+          format: uuid
+        consent_recorded:
+          type: boolean
+        consent_source:
+          type: string
+          nullable: true
+        consent_recorded_at:
+          type: string
+          format: date-time
+          nullable: true
+        preferred_channel:
+          type: string
+          nullable: true
+        sms_opt_in:
+          type: boolean
+        whatsapp_opt_in:
+          type: boolean
+        email_opt_in:
+          type: boolean
+        opted_out_at:
+          type: string
+          format: date-time
+          nullable: true
+
+    UpdateCommunicationPreferencesRequest:
+      type: object
+      properties:
+        preferred_channel:
+          type: string
+          nullable: true
+        sms_opt_in:
+          type: boolean
+          nullable: true
+        whatsapp_opt_in:
+          type: boolean
+          nullable: true
+        email_opt_in:
+          type: boolean
+          nullable: true
+        consent_recorded:
+          type: boolean
+          nullable: true
+        consent_source:
+          type: string
+        opt_out_all:
+          type: boolean
+          default: false
+
+    TelephonyReadinessResponse:
+      type: object
+      required: [telephony_provider, local_voice_worker_ready, livekit_connectivity_ready, sip_trunk_ready, inbound_dispatch_ready, human_transfer_ready, pstn_operational, fallback_did_configured, detail]
+      properties:
+        telephony_provider:
+          type: string
+        local_voice_worker_ready:
+          type: boolean
+        livekit_connectivity_ready:
+          type: boolean
+        sip_trunk_ready:
+          type: boolean
+        inbound_dispatch_ready:
+          type: boolean
+        human_transfer_ready:
+          type: boolean
+        pstn_operational:
+          type: boolean
+        fallback_did_configured:
+          type: boolean
+        detail:
+          type: string
+
+    InboundTelephonyWebhookRequest:
+      type: object
+      required: [provider_event_id, external_call_sid, event_type, dialed_number]
+      properties:
+        provider_event_id:
+          type: string
+        provider_name:
+          type: string
+          default: "livekit_sip"
+        external_call_sid:
+          type: string
+        event_type:
+          type: string
+        dialed_number:
+          type: string
+        caller_number:
+          type: string
+          nullable: true
+        language:
+          type: string
+          default: "en"
+        timestamp_epoch:
+          type: integer
+          nullable: true
+        metadata:
+          type: object
+          additionalProperties:
+            type: string
+
+    InboundTelephonyWebhookResponse:
+      type: object
+      required: [accepted, duplicate, call_status, detail]
+      properties:
+        accepted:
+          type: boolean
+        duplicate:
+          type: boolean
+        call_id:
+          type: string
+          format: uuid
+          nullable: true
+        journey_id:
+          type: string
+          format: uuid
+          nullable: true
+        hospital_id:
+          type: string
+          format: uuid
+          nullable: true
+        branch_id:
+          type: string
+          format: uuid
+          nullable: true
+        call_status:
+          type: string
+        detail:
+          type: string
+
+    TransferRequestPayload:
+      type: object
+      properties:
+        destination_type:
+          type: string
+          default: "RECEPTION_DESK"
+        notes:
+          type: string
+          nullable: true
+
+    TransferWebhookStatusRequest:
+      type: object
+      required: [provider_event_id, escalation_id, hospital_id, call_id, transfer_state, timestamp_epoch]
+      properties:
+        provider_event_id:
+          type: string
+        provider_name:
+          type: string
+          default: "livekit_sip"
+        escalation_id:
+          type: string
+          format: uuid
+        hospital_id:
+          type: string
+          format: uuid
+        call_id:
+          type: string
+          format: uuid
+        transfer_state:
+          type: string
+        provider_ref:
+          type: string
+          nullable: true
+        failure_reason:
+          type: string
+          nullable: true
+        timestamp_epoch:
+          type: integer
+          minimum: 1
+
+    TransferStatusResponse:
+      type: object
+      required: [escalation_id, call_id, transfer_state, fallback_instructions]
+      properties:
+        escalation_id:
+          type: string
+          format: uuid
+        call_id:
+          type: string
+          format: uuid
+        transfer_state:
+          type: string
+        destination_type:
+          type: string
+          nullable: true
+        destination_masked:
+          type: string
+          nullable: true
+        provider_ref:
+          type: string
+          nullable: true
+        failure_reason:
+          type: string
+          nullable: true
+        fallback_instructions:
+          type: string
+
+    HISReadinessResponse:
+      type: object
+      required: [provider_mode, configured, operational, fhir_base_url_configured, detail]
+      properties:
+        provider_mode:
+          type: string
+        configured:
+          type: boolean
+        operational:
+          type: boolean
+        fhir_base_url_configured:
+          type: boolean
+        detail:
+          type: string
 
     # --- R & S. Dashboard & Audit ---
     DashboardOverviewResponse:
@@ -2769,6 +4250,7 @@ components:
       enum:
         - call.started
         - call.ended
+        - patient.verified
         - journey.transitioned
         - safety.flagged
         - escalation.created

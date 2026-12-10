@@ -1,6 +1,6 @@
 """Supervisor dashboard snapshot and paginated audit/call/escalation queries."""
 
-from datetime import datetime, time, timezone
+from datetime import UTC, datetime, time
 from uuid import UUID
 
 from sqlalchemy import func, select
@@ -73,7 +73,7 @@ async def get_dashboard_overview(
     journeys_by_state = {str(state): int(cnt) for state, cnt in j_rows}
 
     now = utcnow()
-    today_start = datetime.combine(now.date(), time.min, tzinfo=timezone.utc)
+    today_start = datetime.combine(now.date(), time.min, tzinfo=UTC)
     appt_filters = [
         Appointment.hospital_id == hospital_id,
         Appointment.created_at >= today_start,

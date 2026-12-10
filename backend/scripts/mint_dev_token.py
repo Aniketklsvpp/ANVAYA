@@ -30,12 +30,14 @@ DEFAULT_SCOPES_BY_ROLE: dict[str, list[str]] = {
     "supervisor": ["supervisor:read", "supervisor:write"],
     "voice_agent": [
         "calls:write",
+        "patients:lookup",
         "patients:verify",
         "patients:write",
         "appointments:write",
         "journeys:write",
         "safety:evaluate",
         "escalations:create",
+        "notifications:create",
     ],
 }
 

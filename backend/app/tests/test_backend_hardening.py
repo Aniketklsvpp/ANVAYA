@@ -398,6 +398,56 @@ async def test_scope_enforcement_rejects_missing_empty_and_insufficient_scopes(
         )
     ).status_code == 403
 
+    # 5b. Missing least-privilege scopes on escalations, safety, notifications, and patient lookup return 403
+    for method, path, body in (
+        ("POST", "/api/v1/safety/evaluate", {"call_id": str(uuid4()), "text": "hello"}),
+        (
+            "POST",
+            "/api/v1/escalations",
+            {
+                "call_id": str(uuid4()),
+                "journey_id": str(uuid4()),
+                "is_patient_verified": False,
+                "reason_code": "CLINICAL_RED_FLAG",
+                "severity": "HIGH",
+                "summary": "Scope test",
+                "recommended_next_action": "Triage",
+            },
+        ),
+        (
+            "POST",
+            "/api/v1/notifications",
+            {"patient_id": str(uuid4()), "channel": "SMS", "template_code": "QUEUE_ALERT"},
+        ),
+        ("POST", "/api/v1/patients/lookup", {"phone_number": "+919876500001"}),
+    ):
+        resp = await client.request(
+            method,
+            path,
+            headers={
+                "Authorization": f"Bearer {tok_va_calls_only}",
+                "X-Hospital-ID": str(HOSPITAL_ID),
+                "Idempotency-Key": f"idem-{uuid4().hex}",
+            },
+            json=body,
+        )
+        assert resp.status_code == 403, f"Expected 403 on {method} {path}, got {resp.status_code}"
+        assert resp.json()["error"]["code"] == "INSUFFICIENT_ROLE"
+
+    assert (
+        await client.get(
+            f"/api/v1/escalations/{uuid4()}",
+            headers={"Authorization": f"Bearer {tok_va_calls_only}", "X-Hospital-ID": str(HOSPITAL_ID)},
+        )
+    ).status_code == 403
+    # Supervisor with supervisor:read CAN retrieve an escalation ID (or gets 404 if missing, never 403)
+    assert (
+        await client.get(
+            f"/api/v1/escalations/{uuid4()}",
+            headers={"Authorization": f"Bearer {tok_sup_ro}", "X-Hospital-ID": str(HOSPITAL_ID)},
+        )
+    ).status_code == 404
+
     # 6. Public health endpoint remains accessible without Authorization
     assert (await client.get("/api/v1/health")).status_code == 200
 

@@ -22,6 +22,7 @@ export interface SseStreamOptions {
 const VALID_CONTRACT_EVENTS = new Set<ContractRealtimeEventType>([
   "call.started",
   "call.ended",
+  "patient.verified",
   "journey.transitioned",
   "safety.flagged",
   "escalation.created",

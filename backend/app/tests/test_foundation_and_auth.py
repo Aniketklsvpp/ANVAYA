@@ -4,13 +4,50 @@ from uuid import uuid4
 
 import jwt
 import pytest
+from pydantic import ValidationError
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
+from app.core.config import Settings
 from app.core.security import create_service_jwt
+from app.main import create_app
 from app.models.tenant import Hospital
 from app.seed import BRANCH_BGR_ID, BRANCH_WFD_ID, HOSPITAL_ID, seed_demo_hospital
 from app.tests.conftest import assert_matches_openapi, make_voice_headers
+
+
+def test_production_app_does_not_mount_internal_receptionist_api():
+    app = create_app(
+        Settings(
+            app_env="production",
+            jwt_secret_key="production-only-test-secret-with-32-bytes",
+        )
+    )
+    assert not any(
+        route.path.startswith("/api/v1/receptionist")
+        for route in app.routes
+        if hasattr(route, "path")
+    )
+
+
+def test_production_settings_reject_default_or_short_jwt_secret():
+    with pytest.raises(ValidationError):
+        Settings(
+            _env_file=None,
+            app_env="production",
+            jwt_secret_key="dev-only-insecure-secret-change-in-prod-32bytes",
+        )
+    with pytest.raises(ValidationError):
+        Settings(_env_file=None, app_env="production", jwt_secret_key="too-short")
+
+
+def test_production_settings_accept_unique_jwt_secret():
+    settings = Settings(
+        _env_file=None,
+        app_env="production",
+        jwt_secret_key="production-only-test-secret-with-32-bytes",
+    )
+    assert settings.jwt_secret_key.endswith("bytes")
 
 
 @pytest.mark.asyncio

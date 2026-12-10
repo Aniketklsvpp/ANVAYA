@@ -4,7 +4,12 @@ from fastapi import APIRouter, Depends, Request
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import Settings, get_settings
-from app.core.dependencies import TenantContext, get_service_principal, get_tenant_context
+from app.core.dependencies import (
+    TenantContext,
+    get_service_principal,
+    get_tenant_context,
+    require_scopes,
+)
 from app.core.security import ServicePrincipal
 from app.dashboard.events import default_event_broker
 from app.database.session import get_db_session
@@ -14,7 +19,11 @@ from app.schemas.safety import SafetyEvaluateRequest, SafetyEvaluateResponse
 router = APIRouter(prefix="/safety", tags=["Safety"])
 
 
-@router.post("/evaluate", response_model=SafetyEvaluateResponse)
+@router.post(
+    "/evaluate",
+    response_model=SafetyEvaluateResponse,
+    dependencies=[Depends(require_scopes("safety:evaluate"))],
+)
 async def evaluate_safety(
     request: Request,
     payload: SafetyEvaluateRequest,

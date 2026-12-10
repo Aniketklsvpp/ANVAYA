@@ -6,7 +6,13 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, EmailStr, Field
 
-from app.common.enums import Gender, JourneyState, VerificationMethod
+from app.common.enums import (
+    CommunicationConsentSource,
+    Gender,
+    JourneyState,
+    NotificationChannel,
+    VerificationMethod,
+)
 
 
 class PatientLookupRequest(BaseModel):
@@ -77,6 +83,11 @@ class RegisterPatientRequest(BaseModel):
     email: EmailStr | None = None
     preferred_language: str = Field(default="en", max_length=16)
     consent_recorded: bool
+    consent_source: CommunicationConsentSource = CommunicationConsentSource.PATIENT_REGISTRATION
+    preferred_channel: NotificationChannel | None = None
+    sms_opt_in: bool = True
+    whatsapp_opt_in: bool = False
+    email_opt_in: bool = False
     is_provisional: bool = False
 
 
@@ -85,3 +96,26 @@ class RegisterPatientResponse(BaseModel):
     journey_id: UUID
     journey_state: JourneyState
     verification_token: str
+
+
+class CommunicationPreferencesResponse(BaseModel):
+    patient_id: UUID
+    hospital_id: UUID
+    consent_recorded: bool
+    consent_source: str | None = None
+    consent_recorded_at: datetime | None = None
+    preferred_channel: NotificationChannel | None = None
+    sms_opt_in: bool
+    whatsapp_opt_in: bool
+    email_opt_in: bool
+    opted_out_at: datetime | None = None
+
+
+class UpdateCommunicationPreferencesRequest(BaseModel):
+    preferred_channel: NotificationChannel | None = None
+    sms_opt_in: bool | None = None
+    whatsapp_opt_in: bool | None = None
+    email_opt_in: bool | None = None
+    consent_recorded: bool | None = None
+    consent_source: CommunicationConsentSource = CommunicationConsentSource.SUPERVISOR_UPDATE
+    opt_out_all: bool = False

@@ -46,29 +46,35 @@ export function AnalyticsPanel({
   return (
     <section className="panel" aria-label="Operational Analytics">
       <div className="panel-header">
-        <h2 className="panel-title">
-          Operational Analytics {isDemoData ? "(Computed from Demo Records)" : ""}
-        </h2>
+        <div>
+          <h2 className="panel-title">
+            Operational Analytics {isDemoData ? "(Computed from Demo Records)" : ""}
+          </h2>
+          <p className="panel-subtitle">
+            Derived strictly from persisted operational telemetry; uncaptured metrics display N/A.
+          </p>
+        </div>
       </div>
-      <table className="data-table">
-        <thead>
-          <tr>
-            <th>Metric</th>
-            <th>Value</th>
-          </tr>
-        </thead>
-        <tbody>
-          {rows.map((r) => (
-            <tr key={r.label}>
-              <td>{r.label}</td>
-              <td className="mono">
-                <strong>{r.value}</strong>
-              </td>
+      <div className="table-scroll">
+        <table className="data-table">
+          <thead>
+            <tr>
+              <th scope="col">Metric</th>
+              <th scope="col">Value</th>
             </tr>
-          ))}
-        </tbody>
-      </table>
+          </thead>
+          <tbody>
+            {rows.map((r) => (
+              <tr key={r.label}>
+                <td>{r.label}</td>
+                <td className="mono">
+                  <strong>{r.value}</strong>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
     </section>
   );
 }
-

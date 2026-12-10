@@ -10,8 +10,6 @@ import json
 from uuid import UUID
 
 import httpx2
-import pytest
-
 from anvaya_voice.backend.interface import SlotAvailabilityQuery
 from anvaya_voice.backend.openapi_adapter import OpenAPIBackendAdapter
 from anvaya_voice.config import BackendConfig
@@ -283,6 +281,18 @@ def test_demo_2_returning_patient_reschedule_and_prep() -> None:
                     "expires_at": "2026-12-01T09:30:00Z",
                 },
             )
+        if request.method == "GET" and path.endswith(f"/patients/{PATIENT_ID}"):
+            return _json_response(
+                200,
+                {
+                    "patient_id": PATIENT_ID,
+                    "hospital_id": HOSPITAL_ID,
+                    "mrn": "SYNTHETIC-MRN-1002",
+                    "full_name": "Synthetic Patient",
+                    "phone_number": "+910000000002",
+                    "preferred_language": "en",
+                },
+            )
         if path.endswith("/appointments"):
             return _json_response(
                 200,
@@ -362,6 +372,10 @@ def test_demo_2_returning_patient_reschedule_and_prep() -> None:
         appts = await adapter.list_verified_appointments()
         assert appts.accepted
         assert appts.details["appointments"][0]["preparation_required"] is True
+        assert appts.details["appointments"][0]["booking_reference"] == "ANV-1002"
+        assert appts.details["appointments"][0]["doctor_name"] == "Dr. Meenakshi Rao"
+        assert appts.details["appointments"][0]["department_name"] == "Cardiology"
+        assert appts.details["appointments"][0]["start_time"] == "2026-12-01T10:30:00+00:00"
         resched = await adapter.submit_confirmed_action(
             "reschedule_appointment",
             {
@@ -397,7 +411,9 @@ def test_demo_3_urgent_safety_and_escalation() -> None:
                             "description": "Chest pain red flag",
                         }
                     ],
-                    "safe_response_guidance": "Please stay on the line while I connect you to emergency triage.",
+                    "safe_response_guidance": (
+                        "A triage escalation request has been recorded. This does not connect the call to staff."
+                    ),
                     "evaluated_by": "DETERMINISTIC_RULES_ENGINE",
                 },
             )
@@ -414,7 +430,7 @@ def test_demo_3_urgent_safety_and_escalation() -> None:
                     "reason_code": "CLINICAL_RED_FLAG",
                     "severity": "CRITICAL",
                     "summary": "Chest pain reported",
-                    "recommended_next_action": "Immediate transfer",
+                    "recommended_next_action": "Review promptly through the approved hospital escalation process.",
                     "created_at": "2026-12-01T09:05:00Z",
                 },
             )

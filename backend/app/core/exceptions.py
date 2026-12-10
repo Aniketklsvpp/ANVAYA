@@ -1,8 +1,8 @@
 """Centralized domain and HTTP exceptions mapped to OpenAPI ErrorResponse."""
 
+from datetime import UTC, datetime
 from typing import Any
 from uuid import uuid4
-from datetime import datetime, timezone
 
 from fastapi import HTTPException, Request, status
 from fastapi.exceptions import RequestValidationError
@@ -41,7 +41,7 @@ def build_error_payload(
             "message": message,
             "details": details or {},
             "request_id": req_id,
-            "timestamp": datetime.now(timezone.utc).isoformat(),
+            "timestamp": datetime.now(UTC).isoformat(),
         }
     }
 
@@ -66,7 +66,7 @@ async def http_exception_handler(_: Request, exc: HTTPException) -> JSONResponse
     }
     code = code_map.get(exc.status_code, f"HTTP_{exc.status_code}")
     message = exc.detail if isinstance(exc.detail, str) else "Request error"
-    details = exc.detail if isinstance(exc.detail, dict) else {}
+    details: dict[str, Any] = exc.detail if isinstance(exc.detail, dict) else {}
     return JSONResponse(
         status_code=exc.status_code,
         content=build_error_payload(code, message, details),

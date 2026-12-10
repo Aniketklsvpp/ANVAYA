@@ -76,6 +76,7 @@ describe("connectRealtimeSse", () => {
             'id: evt-10\nevent: call.started\ndata: {"event_id":"evt-10","event_type":"call.started","hospital_id":"hosp-1","occurred_at":"t1","payload":{"call_id":"c1"}}\n\n',
             "event: call.ended\ndata: {bad json\n\n",
             'event: journey.transitioned\ndata: {"event_id":"","event_type":"journey.transitioned","hospital_id":"hosp-1","occurred_at":"t2","payload":{"call_id":"c1","to_state":"VERIFIED"}}\n\n',
+            'event: patient.verified\ndata: {"event_id":"evt-12","event_type":"patient.verified","hospital_id":"hosp-1","occurred_at":"t2","payload":{"call_id":"c1","journey_state":"VERIFIED"}}\n\n',
           ]),
           { status: 200 },
         );
@@ -116,10 +117,11 @@ describe("connectRealtimeSse", () => {
     expect(seenHeaders[0]["Authorization"]).toBe("Bearer test-jwt-token");
     expect(seenHeaders[0]["X-Hospital-ID"]).toBe("hosp-1");
     expect(seenHeaders[0]["X-Branch-ID"]).toBe("branch-1");
-    expect(seenHeaders[1]["Last-Event-ID"]).toBe("evt-10");
+    expect(seenHeaders[1]["Last-Event-ID"]).toBe("evt-12");
     expect(received.map((e) => e.event_type)).toEqual([
       "call.started",
       "journey.transitioned",
+      "patient.verified",
       "escalation.resolved",
     ]);
     expect(states).toContain("connected");

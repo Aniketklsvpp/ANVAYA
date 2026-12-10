@@ -1,12 +1,21 @@
 """Tests for LiveKit pipeline spec, AnvayaToolExecutor safety guards, and silence handling."""
 
 import asyncio
+import time
+
 import httpx2
 import pytest
-
 from anvaya_voice.agent import create_local_session
 from anvaya_voice.backend import MockBackendClient
-from anvaya_voice.backend.openapi_adapter import OpenAPIBackendAdapter
+from anvaya_voice.backend.interface import (
+    AvailableSlot,
+    BackendOperationResult,
+    SlotAvailabilityQuery,
+)
+from anvaya_voice.backend.openapi_adapter import (
+    OpenAPIBackendAdapter,
+    _escalation_reason_code_for,
+)
 from anvaya_voice.config import (
     BackendConfig,
     ConfigurationError,
@@ -16,7 +25,13 @@ from anvaya_voice.config import (
     VoiceAgentConfig,
 )
 from anvaya_voice.journey import JourneyState
-from anvaya_voice.livekit_runner import resolve_livekit_pipeline_spec
+from anvaya_voice.livekit_runner import (
+    _end_call_on_shutdown,
+    _handle_livekit_user_turn,
+    _shutdown_end_reason,
+    resolve_livekit_pipeline_spec,
+)
+from anvaya_voice.providers.base import LOW_CONFIDENCE_STT_PREFIX, STTTranscript
 from anvaya_voice.providers.llm import MockLLMProvider
 from anvaya_voice.providers.stt import MockSTTProvider
 from anvaya_voice.providers.tts import MockTTSProvider
@@ -91,6 +106,382 @@ def test_tool_executor_enforces_deterministic_safety_and_confirmation() -> None:
     assert len(backend.recorded_handoffs) == 1
 
 
+def test_verified_appointment_context_is_grounded_cached_and_call_scoped() -> None:
+    class _VerifiedHistoryBackend(MockBackendClient):
+        def __init__(self, patient_id: str, appointments: list[dict[str, str]]) -> None:
+            super().__init__()
+            self.patient_id = patient_id
+            self.appointments = appointments
+            self.history_reads = 0
+
+        async def verify_patient(self, *, verification_id: str, otp_code: str):
+            return BackendOperationResult(
+                accepted=True,
+                status_label="VERIFIED",
+                message="Patient identity verified",
+                details={
+                    "patient_id": self.patient_id,
+                    "preferred_language": "kn",
+                },
+            )
+
+        async def list_verified_appointments(self):
+            self.history_reads += 1
+            return BackendOperationResult(
+                accepted=True,
+                status_label="appointments_listed",
+                message=f"Found {len(self.appointments)} appointment(s)",
+                details={"appointments": self.appointments},
+            )
+
+    appointments = [
+        {
+            "appointment_id": f"appointment-{index}",
+            "booking_reference": f"ANV-{index}",
+            "doctor_name": f"Dr. Example {index}",
+            "department_name": "Cardiology",
+            "start_time": f"2026-12-{index:02d}T10:00:00Z",
+            "status": "CONFIRMED",
+            "preparation_instructions": "not part of verification context",
+        }
+        for index in range(1, 7)
+    ]
+    backend = _VerifiedHistoryBackend("patient-one", appointments)
+    executor = AnvayaToolExecutor(backend=backend, session_id="appointment-context-one")
+    handlers = {handler.__name__: handler for handler in build_livekit_tool_handlers(executor)}
+
+    async def verify_and_read() -> tuple[dict, dict]:
+        verified = await handlers["verify_patient_otp"](
+            verification_id="verification-one",
+            otp_code="123456",
+        )
+        history = await handlers["list_patient_appointments"]()
+        return verified, history
+
+    verified, history = asyncio.run(verify_and_read())
+    assert executor.preferred_language == "kn"
+    assert executor.active_language == "kn"
+    context = verified["details"]["appointment_history"]
+    assert context["loaded"] is True
+    assert len(context["appointments"]) == 5
+    assert context["appointments"][0]["booking_reference"] == "ANV-1"
+    assert set(context["appointments"][0]) == {
+        "booking_reference",
+        "doctor_name",
+        "department_name",
+        "start_time",
+        "status",
+    }
+    assert len(history["details"]["appointments"]) == 5
+    assert history["details"]["appointments"][0]["appointment_id"] == "appointment-1"
+    assert "preparation_instructions" not in history["details"]["appointments"][0]
+    assert backend.history_reads == 1
+
+    empty_backend = _VerifiedHistoryBackend("patient-two", [])
+    empty_executor = AnvayaToolExecutor(
+        backend=empty_backend,
+        session_id="appointment-context-two",
+    )
+    empty_handlers = {
+        handler.__name__: handler for handler in build_livekit_tool_handlers(empty_executor)
+    }
+    empty_result = asyncio.run(
+        empty_handlers["verify_patient_otp"](
+            verification_id="verification-two",
+            otp_code="654321",
+        )
+    )
+    assert empty_result["details"]["appointment_history"] == {
+        "loaded": True,
+        "appointments": [],
+    }
+    assert empty_backend.history_reads == 1
+
+
+def test_livekit_appointment_changes_require_verified_selection_slots_and_confirmation() -> None:
+    class _AppointmentBackend(MockBackendClient):
+        def __init__(self) -> None:
+            super().__init__()
+            self.appointments: list[dict[str, str]] = [
+                {
+                    "appointment_id": "appointment-one",
+                    "booking_reference": "ANV-ONE",
+                    "doctor_name": "Dr. Rao",
+                    "department_name": "Cardiology",
+                    "start_time": "2026-12-10T10:00:00Z",
+                    "status": "CONFIRMED",
+                    "preparation_instructions": "never sent to the model",
+                },
+                {
+                    "appointment_id": "appointment-two",
+                    "booking_reference": "ANV-TWO",
+                    "doctor_name": "Dr. Iyer",
+                    "department_name": "Orthopedics",
+                    "start_time": "2026-12-11T11:00:00Z",
+                    "status": "CONFIRMED",
+                },
+            ]
+            self.available = True
+            self.fail_mutation = False
+            self.history_reads = 0
+
+        async def verify_patient(self, *, verification_id: str, otp_code: str):
+            return BackendOperationResult(
+                accepted=True,
+                status_label="VERIFIED",
+                message="Verified",
+                details={"patient_id": "patient-one"},
+            )
+
+        async def list_verified_appointments(self):
+            self.history_reads += 1
+            return BackendOperationResult(
+                accepted=True,
+                status_label="appointments_listed",
+                message="History loaded",
+                details={"appointments": [dict(item) for item in self.appointments]},
+            )
+
+        async def check_availability(self, query: SlotAvailabilityQuery):
+            return BackendOperationResult(
+                accepted=True,
+                status_label="available",
+                message="Availability loaded",
+                details={
+                    "available_slots": [
+                        AvailableSlot(
+                            slot_id="slot-next",
+                            consultation_type="IN_PERSON",
+                            doctor_name="Dr. Rao",
+                            department_name="Cardiology",
+                            start_time="2026-12-12T10:00:00+05:30",
+                            available=self.available,
+                        )
+                    ]
+                },
+            )
+
+        async def submit_confirmed_action(
+            self,
+            action_type: str,
+            payload: dict,
+            *,
+            idempotency_key: str | None = None,
+        ):
+            if self.fail_mutation:
+                return BackendOperationResult(
+                    accepted=False,
+                    status_label="BACKEND_UNAVAILABLE",
+                    message="Backend could not complete the appointment change.",
+                    is_mock=True,
+                )
+            result = await super().submit_confirmed_action(
+                action_type,
+                payload,
+                idempotency_key=idempotency_key,
+            )
+            if action_type == "cancel_appointment":
+                next(
+                    item
+                    for item in self.appointments
+                    if item["appointment_id"] == payload["appointment_id"]
+                )["status"] = "CANCELLED"
+            elif action_type == "reschedule_appointment":
+                appointment = next(
+                    item
+                    for item in self.appointments
+                    if item["appointment_id"] == payload["appointment_id"]
+                )
+                appointment["status"] = "RESCHEDULED"
+                appointment["start_time"] = "2026-12-12T10:00:00+05:30"
+            return result
+
+    async def verify(executor: AnvayaToolExecutor) -> None:
+        result = await executor.verify_patient(
+            verification_id="verification-one",
+            otp_code="123456",
+        )
+        assert result.accepted
+
+    unverified = AnvayaToolExecutor(
+        backend=MockBackendClient(),
+        session_id="unverified-change",
+    )
+    unverified_result = asyncio.run(
+        unverified.execute_confirmed_action(
+            action_type="cancel_appointment",
+            payload={"appointment_id": "appointment-one"},
+            explicit_confirmation=True,
+        )
+    )
+    assert unverified_result.status_label == "VERIFICATION_REQUIRED"
+
+    cancel_backend = _AppointmentBackend()
+    cancel_executor = AnvayaToolExecutor(
+        backend=cancel_backend,
+        session_id="cancel-change",
+    )
+    asyncio.run(verify(cancel_executor))
+    cancel_payload = {
+        "appointment_id": "appointment-two",
+        "reason": "Caller requested cancellation",
+    }
+
+    blocked_selection = asyncio.run(
+        cancel_executor.execute_confirmed_action(
+            action_type="cancel_appointment",
+            payload=cancel_payload,
+            explicit_confirmation=True,
+        )
+    )
+    assert blocked_selection.status_label == "APPOINTMENT_SELECTION_REQUIRED"
+    cancel_executor.observe_caller_utterance("the second appointment")
+    staged_cancel = asyncio.run(
+        cancel_executor.execute_confirmed_action(
+            action_type="cancel_appointment",
+            payload=cancel_payload,
+            explicit_confirmation=True,
+        )
+    )
+    assert staged_cancel.status_label == "CONFIRMATION_REQUIRED"
+    cancel_executor.mark_confirmation_prompt_completed(
+        staged_cancel.details["action_fingerprint"]
+    )
+    cancel_executor.observe_caller_utterance("no")
+    assert cancel_executor.pending_action_confirmation is None
+    assert cancel_backend.recorded_actions == []
+
+    cancel_executor.observe_caller_utterance("the second appointment")
+    staged_cancel = asyncio.run(
+        cancel_executor.execute_confirmed_action(
+            action_type="cancel_appointment",
+            payload=cancel_payload,
+            explicit_confirmation=True,
+        )
+    )
+    cancel_executor.mark_confirmation_prompt_completed(
+        staged_cancel.details["action_fingerprint"]
+    )
+    cancel_executor.observe_caller_utterance("yes")
+    cancelled = asyncio.run(
+        cancel_executor.execute_confirmed_action(
+            action_type="cancel_appointment",
+            payload=cancel_payload,
+            explicit_confirmation=True,
+        )
+    )
+    assert cancelled.accepted is True
+    assert cancelled.details["appointment_history_refreshed"] is True
+    assert cancelled.details["updated_appointment"]["status"] == "CANCELLED"
+    assert len(cancel_backend.recorded_actions) == 1
+    duplicate_cancel = asyncio.run(
+        cancel_executor.execute_confirmed_action(
+            action_type="cancel_appointment",
+            payload=cancel_payload,
+            explicit_confirmation=True,
+        )
+    )
+    assert duplicate_cancel.status_label == "DUPLICATE_ACTION"
+    assert len(cancel_backend.recorded_actions) == 1
+
+    reschedule_backend = _AppointmentBackend()
+    reschedule_executor = AnvayaToolExecutor(
+        backend=reschedule_backend,
+        session_id="reschedule-change",
+    )
+    asyncio.run(verify(reschedule_executor))
+    reschedule_payload = {
+        "appointment_id": "appointment-one",
+        "new_slot_id": "slot-next",
+    }
+    reschedule_executor.observe_caller_utterance("the first appointment")
+    reschedule_backend.available = False
+    availability = asyncio.run(
+        reschedule_executor.check_availability(
+            department="Cardiology",
+            preferred_date="2026-12-12",
+        )
+    )
+    assert availability.accepted
+    unavailable = asyncio.run(
+        reschedule_executor.execute_confirmed_action(
+            action_type="reschedule_appointment",
+            payload=reschedule_payload,
+            explicit_confirmation=True,
+        )
+    )
+    assert unavailable.status_label == "SLOT_NOT_OFFERED"
+    assert reschedule_backend.recorded_actions == []
+
+    reschedule_backend.available = True
+    asyncio.run(
+        reschedule_executor.check_availability(
+            department="Cardiology",
+            preferred_date="2026-12-12",
+        )
+    )
+    staged_reschedule = asyncio.run(
+        reschedule_executor.execute_confirmed_action(
+            action_type="reschedule_appointment",
+            payload=reschedule_payload,
+            explicit_confirmation=True,
+        )
+    )
+    assert staged_reschedule.status_label == "CONFIRMATION_REQUIRED"
+    reschedule_executor.mark_confirmation_prompt_completed(
+        staged_reschedule.details["action_fingerprint"]
+    )
+    reschedule_executor.observe_caller_utterance("yes, confirm")
+    rescheduled = asyncio.run(
+        reschedule_executor.execute_confirmed_action(
+            action_type="reschedule_appointment",
+            payload=reschedule_payload,
+            explicit_confirmation=True,
+        )
+    )
+    assert rescheduled.accepted is True
+    assert rescheduled.details["appointment_history_refreshed"] is True
+    assert rescheduled.details["updated_appointment"]["status"] == "RESCHEDULED"
+    assert len(reschedule_backend.recorded_actions) == 1
+
+    failing_backend = _AppointmentBackend()
+    failing_backend.fail_mutation = True
+    failing_executor = AnvayaToolExecutor(
+        backend=failing_backend,
+        session_id="failed-reschedule",
+    )
+    asyncio.run(verify(failing_executor))
+    asyncio.run(
+        failing_executor.check_availability(
+            department="Cardiology",
+            preferred_date="2026-12-12",
+        )
+    )
+    failing_executor.observe_caller_utterance("the first appointment")
+    staged_failure = asyncio.run(
+        failing_executor.execute_confirmed_action(
+            action_type="reschedule_appointment",
+            payload=reschedule_payload,
+            explicit_confirmation=True,
+        )
+    )
+    failing_executor.mark_confirmation_prompt_completed(
+        staged_failure.details["action_fingerprint"]
+    )
+    failing_executor.observe_caller_utterance("yes")
+    failed = asyncio.run(
+        failing_executor.execute_confirmed_action(
+            action_type="reschedule_appointment",
+            payload=reschedule_payload,
+            explicit_confirmation=True,
+        )
+    )
+    assert failed.accepted is False
+    assert failed.details["escalation_recorded"] is True
+    assert failing_backend.recorded_actions == []
+    assert len(failing_backend.recorded_handoffs) == 1
+
+
 def test_silence_timeout_prompts_then_escalates() -> None:
     session = create_local_session(VoiceAgentConfig(), session_id="silence-sess-1")
 
@@ -111,7 +502,6 @@ def test_livekit_tool_handlers_complete_set_and_safe_error_wrappers() -> None:
     handlers = {fn.__name__: fn for fn in build_livekit_tool_handlers(executor)}
 
     expected_names = {
-        "evaluate_safety",
         "discover_departments",
         "discover_doctors",
         "check_slot_availability",
@@ -135,8 +525,8 @@ def test_livekit_tool_handlers_complete_set_and_safe_error_wrappers() -> None:
     avail = asyncio.run(handlers["check_slot_availability"](department="Cardiology"))
     assert avail["accepted"] is True
 
-    esc_safety = asyncio.run(handlers["evaluate_safety"](utterance="I have severe chest pain"))
-    assert esc_safety["decision"] == "ESCALATE"
+    esc_safety = asyncio.run(executor.evaluate_turn_safety("I have severe chest pain"))
+    assert esc_safety.decision == "ESCALATE"
 
     blocked_book = asyncio.run(
         handlers["book_appointment"](
@@ -150,6 +540,144 @@ def test_livekit_tool_handlers_complete_set_and_safe_error_wrappers() -> None:
 
     end_res = asyncio.run(executor.end_call())
     assert end_res.accepted is True
+
+
+def test_mutating_livekit_tools_require_a_confirmed_caller_turn() -> None:
+    backend = MockBackendClient()
+    executor = AnvayaToolExecutor(backend=backend, session_id="confirm-sess-1")
+    payload = {"slot_id": "slot-1", "consultation_type": "IN_PERSON"}
+
+    staged = asyncio.run(
+        executor.execute_confirmed_action(
+            action_type="book_appointment",
+            payload=payload,
+            explicit_confirmation=True,
+        )
+    )
+    assert staged.accepted is False
+    assert staged.status_label == "CONFIRMATION_REQUIRED"
+    assert backend.recorded_actions == []
+
+    repeated_without_caller_confirmation = asyncio.run(
+        executor.execute_confirmed_action(
+            action_type="book_appointment",
+            payload=payload,
+            explicit_confirmation=True,
+        )
+    )
+    assert repeated_without_caller_confirmation.accepted is False
+    assert backend.recorded_actions == []
+
+    # Affirmative turn before spoken confirmation prompt completes must fail closed
+    executor.observe_caller_utterance("yes, please")
+    before_prompt_done = asyncio.run(
+        executor.execute_confirmed_action(
+            action_type="book_appointment",
+            payload=payload,
+            explicit_confirmation=True,
+        )
+    )
+    assert before_prompt_done.accepted is False
+    assert before_prompt_done.status_label == "CONFIRMATION_REQUIRED"
+    assert backend.recorded_actions == []
+
+    # Once spoken confirmation prompt completion is verified, caller confirmation authorizes booking
+    fingerprint = before_prompt_done.details["action_fingerprint"]
+    executor.mark_confirmation_prompt_completed(fingerprint)
+    executor.observe_caller_utterance("yes, please")
+    committed = asyncio.run(
+        executor.execute_confirmed_action(
+            action_type="book_appointment",
+            payload=payload,
+            explicit_confirmation=True,
+        )
+    )
+    assert committed.accepted is True
+    assert [action for action, _ in backend.recorded_actions] == ["book_appointment"]
+
+
+def test_livekit_safety_runs_before_reply_and_records_without_claiming_transfer() -> None:
+    class _SpeechSession:
+        def __init__(self) -> None:
+            self.messages: list[str] = []
+
+        def say(self, text: str, *, allow_interruptions: bool) -> None:
+            self.messages.append(text)
+
+    backend = MockBackendClient()
+    executor = AnvayaToolExecutor(backend=backend, session_id="safety-sess-1")
+    session = _SpeechSession()
+    from livekit.agents import StopResponse
+
+    with pytest.raises(StopResponse):
+        asyncio.run(
+            _handle_livekit_user_turn(
+                executor,
+                session,
+                "I have severe chest pain.",
+            )
+        )
+
+    assert executor.safety_escalated is True
+    assert len(backend.recorded_handoffs) == 1
+    assert "recording" in session.messages[0].casefold()
+    assert "transfer" not in session.messages[0].casefold()
+    assert _shutdown_end_reason("room disconnected") == "CALLER_HANGUP"
+    assert _shutdown_end_reason("worker shutdown timeout") == "SYSTEM_TIMEOUT"
+    assert _shutdown_end_reason("job crashed") == "CALL_DROPPED"
+
+
+def test_safety_service_outage_fails_closed_and_shutdown_ends_call() -> None:
+    class _FailingSafetyBackend(MockBackendClient):
+        async def evaluate_safety(self, session_id: str, utterance: str):
+            raise RuntimeError("local test outage")
+
+    class _SpeechSession:
+        def __init__(self) -> None:
+            self.messages: list[str] = []
+
+        def say(self, text: str, *, allow_interruptions: bool) -> None:
+            self.messages.append(text)
+
+    class _EndCallExecutor:
+        def __init__(self) -> None:
+            self.end_call_args = None
+
+        async def end_call(self, *, end_reason: str, duration_seconds: int):
+            self.end_call_args = (end_reason, duration_seconds)
+            return BackendOperationResult(
+                accepted=True,
+                status_label="ENDED",
+                message="Ended",
+            )
+
+    backend = _FailingSafetyBackend()
+    executor = AnvayaToolExecutor(backend=backend, session_id="safety-outage-1")
+    session = _SpeechSession()
+    from livekit.agents import StopResponse
+
+    with pytest.raises(StopResponse):
+        asyncio.run(_handle_livekit_user_turn(executor, session, "I need an appointment."))
+    assert executor.safety_escalated is True
+    assert len(backend.recorded_handoffs) == 1
+    assert "does not connect" in session.messages[0]
+
+    end_executor = _EndCallExecutor()
+    asyncio.run(
+        _end_call_on_shutdown(
+            end_executor,
+            shutdown_reason="room disconnected",
+            call_started_at=time.monotonic() - 3,
+        )
+    )
+    assert end_executor.end_call_args[0] == "CALLER_HANGUP"
+    assert end_executor.end_call_args[1] >= 1
+
+
+def test_escalation_reason_is_preserved_in_backend_contract() -> None:
+    assert _escalation_reason_code_for("medical_safety_deflection").value == "CLINICAL_RED_FLAG"
+    assert _escalation_reason_code_for("caller_requested_human").value == "EXPLICIT_HUMAN_REQUEST"
+    assert _escalation_reason_code_for("safety_service_unavailable").value == "SYSTEM_UNAVAILABLE"
 
 
 def test_openapi_adapter_handles_timeouts_and_unavailable_backend_safely() -> None:
@@ -241,6 +769,7 @@ def test_voice_session_live_adapter_starts_and_ends_call_session() -> None:
             service_jwt_secret="test-only-ephemeral-secret-at-least-32-bytes",
             hospital_id="11111111-1111-1111-1111-111111111111",
             branch_id="aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa",
+            fallback_did_number="+918040001100",
         ),
         async_httpx_client=httpx2.AsyncClient(
             base_url="http://127.0.0.1:8000/api/v1",
@@ -258,4 +787,103 @@ def test_voice_session_live_adapter_starts_and_ends_call_session() -> None:
     assert adapter.call_id is not None
     asyncio.run(sess.close())
     assert calls_seen == ["POST:/calls", "POST:/calls/end"]
+
+
+def test_low_confidence_livekit_transcript_cannot_trigger_routine_tools() -> None:
+    class _SpySession:
+        def __init__(self) -> None:
+            self.said: list[str] = []
+
+        def say(self, text: str, *, allow_interruptions: bool, add_to_chat_ctx: bool = True):
+            self.said.append(text)
+
+    backend = MockBackendClient()
+    executor = AnvayaToolExecutor(backend=backend, session_id="low-confidence-turn")
+    session = _SpySession()
+    from livekit.agents import StopResponse
+
+    with pytest.raises(StopResponse):
+        asyncio.run(
+            _handle_livekit_user_turn(
+                executor,
+                session,
+                f"{LOW_CONFIDENCE_STT_PREFIX}book an appointment",
+            )
+        )
+
+    assert executor.consecutive_unclear_turns == 1
+    assert session.said
+    assert backend.recorded_actions == []
+
+
+@pytest.mark.parametrize(
+    ("marker", "expected_reason"),
+    [
+        ("emergency", "unclear_speech_possible_emergency"),
+        ("human", "caller_requested_human"),
+    ],
+)
+def test_low_confidence_safety_markers_escalate_without_forwarding_transcript(
+    marker: str,
+    expected_reason: str,
+) -> None:
+    class _SpySession:
+        def __init__(self) -> None:
+            self.said: list[str] = []
+
+        def say(self, text: str, *, allow_interruptions: bool, add_to_chat_ctx: bool = True):
+            self.said.append(text)
+
+    backend = MockBackendClient()
+    executor = AnvayaToolExecutor(backend=backend, session_id="unclear-escalation")
+    session = _SpySession()
+    from livekit.agents import StopResponse
+
+    with pytest.raises(StopResponse):
+        asyncio.run(
+            _handle_livekit_user_turn(
+                executor,
+                session,
+                f"{LOW_CONFIDENCE_STT_PREFIX}{marker}",
+            )
+        )
+
+    assert len(backend.recorded_handoffs) == 1
+    assert backend.recorded_handoffs[0].reason == expected_reason
+    assert backend.recorded_actions == []
+    assert session.said
+
+
+def test_voice_session_confidence_gate_blocks_confirmation_and_action() -> None:
+    from anvaya_voice.conversation import PendingAction
+
+    class _LowConfidenceSTT(MockSTTProvider):
+        async def transcribe_audio(self, audio_bytes: bytes, *, language_hint=None):
+            return STTTranscript(
+                text="yes",
+                language_hint="en",
+                confidence=0.1,
+                is_mock=False,
+            )
+
+    backend = MockBackendClient()
+    session = VoiceSession(
+        session_id="uncertain-confirmation",
+        stt=_LowConfidenceSTT(),
+        tts=MockTTSProvider(),
+        llm=MockLLMProvider(),
+        backend=backend,
+    )
+    pending = PendingAction(
+        action_type="book_appointment",
+        summary="Cardiology tomorrow",
+        payload={"slot_id": "synthetic-slot"},
+    )
+    session.conversation.set_pending_action(pending)
+
+    result, _chunks = asyncio.run(session.process_audio_turn(b"synthetic audio"))
+
+    assert result.confirmed_action is None
+    assert session.context.pending_action is pending
+    assert backend.recorded_actions == []
 

@@ -200,6 +200,24 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/patients/{patient_id}/communication-preferences": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get patient communication consent and channel opt-in preferences */
+        get: operations["getCommunicationPreferences"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Update patient communication consent or opt-out preferences */
+        patch: operations["updateCommunicationPreferences"];
+        trace?: never;
+    };
     "/patients": {
         parameters: {
             query?: never;
@@ -419,6 +437,126 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/knowledge/status": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get RAG knowledge subsystem readiness and coverage */
+        get: operations["getKnowledgeStatus"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/knowledge/documents": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List hospital knowledge documents for supervisor review */
+        get: operations["listKnowledgeDocuments"];
+        put?: never;
+        /** Ingest a new hospital knowledge document (requires explicit approval before retrieval) */
+        post: operations["ingestKnowledgeDocument"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/knowledge/documents/upload": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Upload a TXT or Markdown hospital policy file */
+        post: operations["uploadKnowledgeDocument"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/knowledge/documents/{document_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Retrieve detailed knowledge document status and chunk metadata */
+        get: operations["getKnowledgeDocument"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/knowledge/documents/{document_id}/submit": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Submit an uploaded or rejected knowledge document for approval */
+        post: operations["submitKnowledgeDocument"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/knowledge/documents/{document_id}/review": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Approve, reject, or archive a knowledge document */
+        post: operations["reviewKnowledgeDocument"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/knowledge/documents/{document_id}/reingest": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Re-ingest updated content into a new unapproved version */
+        post: operations["reingestKnowledgeDocument"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/knowledge/query": {
         parameters: {
             query?: never;
@@ -592,10 +730,164 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get?: never;
+        /** List notifications and delivery history for tenant hospital */
+        get: operations["listNotifications"];
         put?: never;
         /** Send or schedule a patient notification */
         post: operations["sendNotification"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/notifications/readiness": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get messaging channels readiness (WhatsApp Cloud API, SMS, Email) */
+        get: operations["getNotificationReadiness"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/notifications/{notification_id}/retry": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Retry a failed or retry-pending notification */
+        post: operations["retryNotification"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/notifications/webhooks/whatsapp": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Meta WhatsApp Cloud API webhook verification challenge */
+        get: operations["verifyWhatsappWebhook"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/notifications/webhooks/delivery": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Signed delivery status callback webhook */
+        post: operations["handleDeliveryWebhook"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/telephony/readiness": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get 5-tier telephony & LiveKit SIP readiness status */
+        get: operations["getTelephonyReadiness"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/telephony/webhooks/inbound": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Signed inbound telephony call event webhook with replay guard */
+        post: operations["receiveInboundTelephonyWebhook"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/telephony/escalations/{escalation_id}/transfer": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Request human call transfer for an open escalation */
+        post: operations["requestEscalationTransfer"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/telephony/webhooks/transfer-status": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Signed callback updating transfer lifecycle state */
+        post: operations["receiveTransferStatusWebhook"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/his/readiness": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get HIS/EMR adapter readiness (Local DB vs FHIR R4) */
+        get: operations["getHisStatus"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -685,6 +977,315 @@ export interface paths {
         get: operations["streamDashboardEvents"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/receptionist/sessions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Start a local receptionist session
+         * @description Loopback-only. Returns a short-lived token scoped to this session.
+         */
+        post: operations["startReceptionSession"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/receptionist/sessions/language": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Switch active receptionist session language without resetting session state */
+        patch: operations["updateReceptionSessionLanguage"];
+        trace?: never;
+    };
+    "/receptionist/providers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get local AI and speech provider readiness */
+        get: operations["getReceptionProviderStatus"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/receptionist/turns": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Classify a patient turn and orchestrate safe receptionist actions */
+        post: operations["handleReceptionTurn"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/receptionist/patients/lookup": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Look up a patient without disclosing identity */
+        post: operations["lookupReceptionPatient"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/receptionist/patients/verification/start": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Start a returning-patient verification challenge */
+        post: operations["startReceptionPatientVerification"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/receptionist/patients/verification/{verification_id}/demo-code": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read the explicitly local-only demo OTP inbox */
+        get: operations["getReceptionDemoCode"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/receptionist/patients/verification/verify": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Verify the patient challenge for this session */
+        post: operations["verifyReceptionPatient"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/receptionist/patients/register": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Register a new patient after consent and explicit confirmation */
+        post: operations["registerReceptionPatient"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/receptionist/departments": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List departments available to the local receptionist */
+        get: operations["listReceptionDepartments"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/receptionist/doctors": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List doctors accepting new patients */
+        get: operations["listReceptionDoctors"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/receptionist/availability": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Check live appointment availability */
+        get: operations["getReceptionAvailability"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/receptionist/patients/appointments": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List appointments for the verified patient */
+        get: operations["listReceptionPatientAppointments"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/receptionist/appointments": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Book a selected slot after explicit patient confirmation */
+        post: operations["bookReceptionAppointment"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/receptionist/assistance": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Create a staff escalation at the patient's request */
+        post: operations["requestReceptionHumanAssistance"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/receptionist/speech/transcribe": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Transcribe recorded audio using local faster-whisper */
+        post: operations["transcribeReceptionSpeech"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/receptionist/speech/synthesize": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Synthesize spoken response using local Windows SAPI */
+        post: operations["synthesizeReceptionSpeech"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/receptionist/sessions/end": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** End the local receptionist session and call journey */
+        post: operations["endReceptionSession"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1147,6 +1748,11 @@ export interface components {
             confidence: number;
             /** Format: date-time */
             last_verified_at: string;
+            section_heading?: string | null;
+            page_number?: number | null;
+            /** Format: uuid */
+            chunk_id?: string | null;
+            retrieval_mode?: string | null;
         };
         KnowledgeQueryResponse: {
             found: boolean;
@@ -1155,6 +1761,101 @@ export interface components {
             snippets: components["schemas"]["KnowledgeSnippet"][];
             /** @example No approved hospital policy found for this query; offer human desk transfer. */
             fallback_message?: string | null;
+            /** @enum {string|null} */
+            retrieval_mode?: "hybrid" | "keyword" | "vector" | "none" | null;
+        };
+        KnowledgeDocumentIngestRequest: {
+            title: string;
+            /** @enum {string} */
+            category: "GENERAL" | "VISITING_HOURS" | "PREPARATION" | "INSURANCE" | "DIRECTIONS" | "BILLING_POLICY";
+            /** @default en */
+            language: string;
+            content: string;
+            /**
+             * @default md
+             * @enum {string}
+             */
+            source_format: "txt" | "md" | "text";
+            source_filename?: string | null;
+            /** Format: uuid */
+            branch_id?: string | null;
+            /** @default true */
+            submit_for_approval: boolean;
+        };
+        KnowledgeDocumentReingestRequest: {
+            title?: string | null;
+            content: string;
+            /**
+             * @default md
+             * @enum {string}
+             */
+            source_format: "txt" | "md" | "text";
+            source_filename?: string | null;
+        };
+        KnowledgeDocumentReviewRequest: {
+            /** @enum {string} */
+            action: "APPROVE" | "REJECT" | "ARCHIVE";
+            rejection_reason?: string | null;
+        };
+        KnowledgeChunkSummary: {
+            /** Format: uuid */
+            chunk_id: string;
+            chunk_index: number;
+            document_version: number;
+            section_heading?: string | null;
+            page_number?: number | null;
+            token_count: number;
+            has_embedding: boolean;
+            embedding_model?: string | null;
+            embedding_dimensions?: number | null;
+            content_preview: string;
+        };
+        KnowledgeDocumentRecord: {
+            /** Format: uuid */
+            document_id: string;
+            /** Format: uuid */
+            hospital_id: string;
+            /** Format: uuid */
+            branch_id?: string | null;
+            title: string;
+            category: string;
+            language: string;
+            /** @enum {string} */
+            status: "UPLOADED" | "PENDING_APPROVAL" | "APPROVED" | "REJECTED" | "ARCHIVED";
+            is_approved: boolean;
+            version: number;
+            source_format: string;
+            source_filename?: string | null;
+            chunk_count: number;
+            embedded_chunk_count: number;
+            submitted_by?: string | null;
+            approved_by?: string | null;
+            rejection_reason?: string | null;
+            ingestion_error?: string | null;
+            prompt_injection_warnings?: string[];
+            /** Format: date-time */
+            ingested_at: string;
+            /** Format: date-time */
+            last_verified_at: string;
+            chunks?: components["schemas"]["KnowledgeChunkSummary"][] | null;
+        };
+        KnowledgeDocumentListResponse: {
+            documents: components["schemas"]["KnowledgeDocumentRecord"][];
+        };
+        KnowledgeSubsystemStatusResponse: {
+            pgvector_available: boolean;
+            pgvector_installed: boolean;
+            pgvector_activation_hint: string;
+            embedding_provider: string;
+            embedding_model: string;
+            embedding_dimensions: number;
+            embeddings_ready: boolean;
+            keyword_fallback_active: boolean;
+            total_documents: number;
+            approved_documents: number;
+            pending_documents: number;
+            total_chunks: number;
+            embedded_chunks_matching_model: number;
         };
         SafetyEvaluateRequest: {
             /** Format: uuid */
@@ -1237,6 +1938,12 @@ export interface components {
             created_at: string;
             /** Format: date-time */
             resolved_at?: string | null;
+            /** @enum {string} */
+            transfer_state?: "NOT_REQUESTED" | "ESCALATION_CREATED" | "STAFF_NOTIFIED" | "TRANSFER_REQUESTED" | "TRANSFER_ACCEPTED" | "TRANSFER_COMPLETED" | "TRANSFER_FAILED";
+            transfer_destination_type?: string | null;
+            transfer_target?: string | null;
+            transfer_provider_ref?: string | null;
+            transfer_failure_reason?: string | null;
         };
         ResolveEscalationRequest: {
             /** @enum {string} */
@@ -1330,6 +2037,9 @@ export interface components {
             call_id?: string | null;
             /** Format: uuid */
             journey_id?: string | null;
+            /** Format: uuid */
+            appointment_id?: string | null;
+            trigger_event?: string | null;
             /** @enum {string} */
             channel: "SMS" | "WHATSAPP" | "EMAIL";
             /** @enum {string} */
@@ -1349,10 +2059,155 @@ export interface components {
             patient_id: string;
             /** @enum {string} */
             channel: "SMS" | "WHATSAPP" | "EMAIL";
+            template_code?: string | null;
             /** @enum {string} */
-            status: "QUEUED" | "SENT" | "DELIVERED" | "FAILED";
+            status: "QUEUED" | "DISPATCHED" | "SENT" | "DELIVERED" | "FAILED" | "RETRY_PENDING" | "CANCELLED";
+            provider_name?: string | null;
+            provider_message_id?: string | null;
+            destination_masked?: string | null;
+            /** @default 0 */
+            retry_count: number;
+            last_error?: string | null;
+            /** Format: date-time */
+            delivered_at?: string | null;
+            trigger_event?: string | null;
+            /** Format: uuid */
+            appointment_id?: string | null;
             /** Format: date-time */
             created_at: string;
+        };
+        NotificationListResponse: {
+            items: components["schemas"]["NotificationResponse"][];
+        };
+        NotificationDeliveryWebhookRequest: {
+            provider_name: string;
+            provider_message_id: string;
+            provider_event_id: string;
+            timestamp_epoch: number;
+            /** @enum {string} */
+            status: "DELIVERED" | "FAILED";
+            error_message?: string | null;
+            /** Format: date-time */
+            delivered_at?: string | null;
+        };
+        NotificationDeliveryWebhookResponse: {
+            accepted: boolean;
+            /** Format: uuid */
+            matched_notification_id?: string | null;
+            status?: string | null;
+        };
+        NotificationReadinessResponse: {
+            notification_provider_mode: string;
+            event_triggers_enabled: boolean;
+            channels: {
+                [key: string]: unknown;
+            };
+            limitations: string[];
+        };
+        CommunicationPreferencesResponse: {
+            /** Format: uuid */
+            patient_id: string;
+            /** Format: uuid */
+            hospital_id: string;
+            consent_recorded: boolean;
+            consent_source?: string | null;
+            /** Format: date-time */
+            consent_recorded_at?: string | null;
+            preferred_channel?: string | null;
+            sms_opt_in: boolean;
+            whatsapp_opt_in: boolean;
+            email_opt_in: boolean;
+            /** Format: date-time */
+            opted_out_at?: string | null;
+        };
+        UpdateCommunicationPreferencesRequest: {
+            preferred_channel?: string | null;
+            sms_opt_in?: boolean | null;
+            whatsapp_opt_in?: boolean | null;
+            email_opt_in?: boolean | null;
+            consent_recorded?: boolean | null;
+            consent_source?: string;
+            /** @default false */
+            opt_out_all: boolean;
+        };
+        TelephonyReadinessResponse: {
+            telephony_provider: string;
+            local_voice_worker_ready: boolean;
+            livekit_connectivity_ready: boolean;
+            sip_trunk_ready: boolean;
+            inbound_dispatch_ready: boolean;
+            human_transfer_ready: boolean;
+            pstn_operational: boolean;
+            fallback_did_configured: boolean;
+            detail: string;
+        };
+        InboundTelephonyWebhookRequest: {
+            provider_event_id: string;
+            /** @default livekit_sip */
+            provider_name: string;
+            external_call_sid: string;
+            event_type: string;
+            dialed_number: string;
+            caller_number?: string | null;
+            /** @default en */
+            language: string;
+            timestamp_epoch?: number | null;
+            metadata?: {
+                [key: string]: string;
+            };
+        };
+        InboundTelephonyWebhookResponse: {
+            accepted: boolean;
+            duplicate: boolean;
+            /** Format: uuid */
+            call_id?: string | null;
+            /** Format: uuid */
+            journey_id?: string | null;
+            /** Format: uuid */
+            hospital_id?: string | null;
+            /** Format: uuid */
+            branch_id?: string | null;
+            call_status: string;
+            detail: string;
+        };
+        TransferRequestPayload: {
+            /** @default RECEPTION_DESK */
+            destination_type: string;
+            notes?: string | null;
+        };
+        TransferWebhookStatusRequest: {
+            provider_event_id: string;
+            /** @default livekit_sip */
+            provider_name: string;
+            /** Format: uuid */
+            escalation_id: string;
+            /** Format: uuid */
+            hospital_id: string;
+            /** Format: uuid */
+            call_id: string;
+            transfer_state: string;
+            provider_ref?: string | null;
+            failure_reason?: string | null;
+            timestamp_epoch: number;
+        };
+        TransferStatusResponse: {
+            /** Format: uuid */
+            escalation_id: string;
+            /** Format: uuid */
+            call_id: string;
+            transfer_state: string;
+            destination_type?: string | null;
+            destination_masked?: string | null;
+            provider_ref?: string | null;
+            failure_reason?: string | null;
+            fallback_instructions: string;
+        };
+        HISReadinessResponse: {
+            provider_mode: string;
+            configured: boolean;
+            operational: boolean;
+            fhir_base_url_configured: boolean;
+            detail: string;
         };
         DashboardOverviewResponse: {
             /** Format: uuid */
@@ -1427,7 +2282,7 @@ export interface components {
             items: components["schemas"]["AuditLogEntry"][];
         };
         /** @enum {string} */
-        RealtimeEventType: "call.started" | "call.ended" | "journey.transitioned" | "safety.flagged" | "escalation.created" | "escalation.resolved" | "appointment.booked" | "appointment.rescheduled" | "appointment.cancelled" | "queue.updated";
+        RealtimeEventType: "call.started" | "call.ended" | "patient.verified" | "journey.transitioned" | "safety.flagged" | "escalation.created" | "escalation.resolved" | "appointment.booked" | "appointment.rescheduled" | "appointment.cancelled" | "queue.updated";
         RealtimeEvent: {
             /** @example evt_01JXYZ9988 */
             event_id: string;
@@ -1841,6 +2696,70 @@ export interface operations {
             404: components["responses"]["NotFoundError"];
         };
     };
+    getCommunicationPreferences: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Tenant hospital UUID scoping the operation */
+                "X-Hospital-ID": components["parameters"]["HospitalIdHeader"];
+                /** @description Optional patient verification token when accessing PHI-sensitive fields */
+                "X-Verification-Token"?: components["parameters"]["VerificationTokenHeaderOptional"];
+            };
+            path: {
+                patient_id: components["parameters"]["PatientIdPath"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Patient communication preferences */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CommunicationPreferencesResponse"];
+                };
+            };
+            401: components["responses"]["UnauthorizedError"];
+            403: components["responses"]["ForbiddenError"];
+            404: components["responses"]["NotFoundError"];
+        };
+    };
+    updateCommunicationPreferences: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Tenant hospital UUID scoping the operation */
+                "X-Hospital-ID": components["parameters"]["HospitalIdHeader"];
+                /** @description Optional patient verification token when accessing PHI-sensitive fields */
+                "X-Verification-Token"?: components["parameters"]["VerificationTokenHeaderOptional"];
+            };
+            path: {
+                patient_id: components["parameters"]["PatientIdPath"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateCommunicationPreferencesRequest"];
+            };
+        };
+        responses: {
+            /** @description Updated patient communication preferences */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CommunicationPreferencesResponse"];
+                };
+            };
+            401: components["responses"]["UnauthorizedError"];
+            403: components["responses"]["ForbiddenError"];
+            404: components["responses"]["NotFoundError"];
+        };
+    };
     registerPatient: {
         parameters: {
             query?: never;
@@ -2241,6 +3160,261 @@ export interface operations {
             409: components["responses"]["ConflictError"];
         };
     };
+    getKnowledgeStatus: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Tenant hospital UUID scoping the operation */
+                "X-Hospital-ID": components["parameters"]["HospitalIdHeader"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Knowledge subsystem diagnostics */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["KnowledgeSubsystemStatusResponse"];
+                };
+            };
+            401: components["responses"]["UnauthorizedError"];
+            403: components["responses"]["ForbiddenError"];
+        };
+    };
+    listKnowledgeDocuments: {
+        parameters: {
+            query?: {
+                status?: "UPLOADED" | "PENDING_APPROVAL" | "APPROVED" | "REJECTED" | "ARCHIVED";
+                category?: "GENERAL" | "VISITING_HOURS" | "PREPARATION" | "INSURANCE" | "DIRECTIONS" | "BILLING_POLICY";
+            };
+            header: {
+                /** @description Tenant hospital UUID scoping the operation */
+                "X-Hospital-ID": components["parameters"]["HospitalIdHeader"];
+                /** @description Optional branch UUID when scoping to a specific hospital campus */
+                "X-Branch-ID"?: components["parameters"]["BranchIdHeaderOptional"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Knowledge document list */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["KnowledgeDocumentListResponse"];
+                };
+            };
+            401: components["responses"]["UnauthorizedError"];
+            403: components["responses"]["ForbiddenError"];
+        };
+    };
+    ingestKnowledgeDocument: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Tenant hospital UUID scoping the operation */
+                "X-Hospital-ID": components["parameters"]["HospitalIdHeader"];
+                /** @description Optional branch UUID when scoping to a specific hospital campus */
+                "X-Branch-ID"?: components["parameters"]["BranchIdHeaderOptional"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["KnowledgeDocumentIngestRequest"];
+            };
+        };
+        responses: {
+            /** @description Document ingested and chunked (unapproved) */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["KnowledgeDocumentRecord"];
+                };
+            };
+            401: components["responses"]["UnauthorizedError"];
+            403: components["responses"]["ForbiddenError"];
+            409: components["responses"]["ConflictError"];
+            422: components["responses"]["ValidationError"];
+        };
+    };
+    uploadKnowledgeDocument: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Tenant hospital UUID scoping the operation */
+                "X-Hospital-ID": components["parameters"]["HospitalIdHeader"];
+                /** @description Optional branch UUID when scoping to a specific hospital campus */
+                "X-Branch-ID"?: components["parameters"]["BranchIdHeaderOptional"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": {
+                    /** Format: binary */
+                    file: string;
+                    title: string;
+                    category: string;
+                    /** @default en */
+                    language?: string;
+                    /** Format: uuid */
+                    branch_id?: string | null;
+                    /** @default true */
+                    submit_for_approval?: boolean;
+                };
+            };
+        };
+        responses: {
+            /** @description File validated, chunked, and saved */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["KnowledgeDocumentRecord"];
+                };
+            };
+            401: components["responses"]["UnauthorizedError"];
+            403: components["responses"]["ForbiddenError"];
+            409: components["responses"]["ConflictError"];
+            422: components["responses"]["ValidationError"];
+        };
+    };
+    getKnowledgeDocument: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Tenant hospital UUID scoping the operation */
+                "X-Hospital-ID": components["parameters"]["HospitalIdHeader"];
+            };
+            path: {
+                document_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Detailed knowledge document record */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["KnowledgeDocumentRecord"];
+                };
+            };
+            401: components["responses"]["UnauthorizedError"];
+            403: components["responses"]["ForbiddenError"];
+            404: components["responses"]["NotFoundError"];
+        };
+    };
+    submitKnowledgeDocument: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Tenant hospital UUID scoping the operation */
+                "X-Hospital-ID": components["parameters"]["HospitalIdHeader"];
+            };
+            path: {
+                document_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Document moved to PENDING_APPROVAL */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["KnowledgeDocumentRecord"];
+                };
+            };
+            401: components["responses"]["UnauthorizedError"];
+            403: components["responses"]["ForbiddenError"];
+            404: components["responses"]["NotFoundError"];
+            409: components["responses"]["ConflictError"];
+        };
+    };
+    reviewKnowledgeDocument: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Tenant hospital UUID scoping the operation */
+                "X-Hospital-ID": components["parameters"]["HospitalIdHeader"];
+            };
+            path: {
+                document_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["KnowledgeDocumentReviewRequest"];
+            };
+        };
+        responses: {
+            /** @description Updated document approval state */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["KnowledgeDocumentRecord"];
+                };
+            };
+            401: components["responses"]["UnauthorizedError"];
+            403: components["responses"]["ForbiddenError"];
+            404: components["responses"]["NotFoundError"];
+            409: components["responses"]["ConflictError"];
+        };
+    };
+    reingestKnowledgeDocument: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Tenant hospital UUID scoping the operation */
+                "X-Hospital-ID": components["parameters"]["HospitalIdHeader"];
+            };
+            path: {
+                document_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["KnowledgeDocumentReingestRequest"];
+            };
+        };
+        responses: {
+            /** @description Document re-chunked under incremented version */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["KnowledgeDocumentRecord"];
+                };
+            };
+            401: components["responses"]["UnauthorizedError"];
+            403: components["responses"]["ForbiddenError"];
+            404: components["responses"]["NotFoundError"];
+            422: components["responses"]["ValidationError"];
+        };
+    };
     queryApprovedKnowledge: {
         parameters: {
             query?: never;
@@ -2493,6 +3667,34 @@ export interface operations {
             503: components["responses"]["ServiceUnavailableError"];
         };
     };
+    listNotifications: {
+        parameters: {
+            query?: {
+                patient_id?: string;
+                status?: string;
+                limit?: number;
+            };
+            header: {
+                /** @description Tenant hospital UUID scoping the operation */
+                "X-Hospital-ID": components["parameters"]["HospitalIdHeader"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Tenant notifications list */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NotificationListResponse"];
+                };
+            };
+            401: components["responses"]["UnauthorizedError"];
+        };
+    };
     sendNotification: {
         parameters: {
             query?: never;
@@ -2524,6 +3726,237 @@ export interface operations {
             401: components["responses"]["UnauthorizedError"];
             404: components["responses"]["NotFoundError"];
             422: components["responses"]["ValidationError"];
+        };
+    };
+    getNotificationReadiness: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Notification readiness summary */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NotificationReadinessResponse"];
+                };
+            };
+            401: components["responses"]["UnauthorizedError"];
+        };
+    };
+    retryNotification: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Tenant hospital UUID scoping the operation */
+                "X-Hospital-ID": components["parameters"]["HospitalIdHeader"];
+            };
+            path: {
+                notification_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Updated notification status after retry */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NotificationResponse"];
+                };
+            };
+            401: components["responses"]["UnauthorizedError"];
+            403: components["responses"]["ForbiddenError"];
+            404: components["responses"]["NotFoundError"];
+            409: components["responses"]["ConflictError"];
+        };
+    };
+    verifyWhatsappWebhook: {
+        parameters: {
+            query?: {
+                "hub.mode"?: string;
+                "hub.verify_token"?: string;
+                "hub.challenge"?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Challenge echoed */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/plain": string;
+                };
+            };
+            403: components["responses"]["ForbiddenError"];
+        };
+    };
+    handleDeliveryWebhook: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NotificationDeliveryWebhookRequest"];
+            };
+        };
+        responses: {
+            /** @description Delivery status processed */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NotificationDeliveryWebhookResponse"];
+                };
+            };
+            401: components["responses"]["UnauthorizedError"];
+        };
+    };
+    getTelephonyReadiness: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Tenant hospital UUID scoping the operation */
+                "X-Hospital-ID": components["parameters"]["HospitalIdHeader"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Telephony readiness summary */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TelephonyReadinessResponse"];
+                };
+            };
+            401: components["responses"]["UnauthorizedError"];
+            403: components["responses"]["ForbiddenError"];
+        };
+    };
+    receiveInboundTelephonyWebhook: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["InboundTelephonyWebhookRequest"];
+            };
+        };
+        responses: {
+            /** @description Telephony event handled */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InboundTelephonyWebhookResponse"];
+                };
+            };
+            401: components["responses"]["UnauthorizedError"];
+        };
+    };
+    requestEscalationTransfer: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Tenant hospital UUID scoping the operation */
+                "X-Hospital-ID": components["parameters"]["HospitalIdHeader"];
+            };
+            path: {
+                escalation_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TransferRequestPayload"];
+            };
+        };
+        responses: {
+            /** @description Transfer requested or failed with structured fallback */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TransferStatusResponse"];
+                };
+            };
+            401: components["responses"]["UnauthorizedError"];
+            403: components["responses"]["ForbiddenError"];
+            404: components["responses"]["NotFoundError"];
+        };
+    };
+    receiveTransferStatusWebhook: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TransferWebhookStatusRequest"];
+            };
+        };
+        responses: {
+            /** @description Transfer status updated */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TransferStatusResponse"];
+                };
+            };
+            401: components["responses"]["UnauthorizedError"];
+        };
+    };
+    getHisStatus: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Tenant hospital UUID scoping the operation */
+                "X-Hospital-ID": components["parameters"]["HospitalIdHeader"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description HIS readiness status */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HISReadinessResponse"];
+                };
+            };
+            401: components["responses"]["UnauthorizedError"];
         };
     };
     getDashboardOverview: {
@@ -2674,6 +4107,480 @@ export interface operations {
             };
             401: components["responses"]["UnauthorizedError"];
             403: components["responses"]["ForbiddenError"];
+        };
+    };
+    startReceptionSession: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** Format: uuid */
+                    hospital_id: string;
+                    /** Format: uuid */
+                    branch_id: string;
+                    /** @default en */
+                    language?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Session started */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": Record<string, never>;
+                };
+            };
+            403: components["responses"]["ForbiddenError"];
+        };
+    };
+    updateReceptionSessionLanguage: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @enum {string} */
+                    language: "en" | "hi" | "kn" | "hinglish" | "kanglish";
+                };
+            };
+        };
+        responses: {
+            /** @description Updated session language and honest per-language TTS readiness */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": Record<string, never>;
+                };
+            };
+            401: components["responses"]["UnauthorizedError"];
+        };
+    };
+    getReceptionProviderStatus: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Availability of local LLM, STT, and TTS */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": Record<string, never>;
+                };
+            };
+            401: components["responses"]["UnauthorizedError"];
+        };
+    };
+    handleReceptionTurn: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    text: string;
+                    language?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Reply, intent, escalation state, and any validated availability slots */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": Record<string, never>;
+                };
+            };
+            401: components["responses"]["UnauthorizedError"];
+        };
+    };
+    lookupReceptionPatient: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    phone_number?: string;
+                    mrn?: string;
+                    /** Format: email */
+                    email?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Match state and masked verification destination */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": Record<string, never>;
+                };
+            };
+            401: components["responses"]["UnauthorizedError"];
+        };
+    };
+    startReceptionPatientVerification: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @enum {string} */
+                    method?: "SMS_OTP" | "EMAIL_OTP" | "WHATSAPP_OTP";
+                };
+            };
+        };
+        responses: {
+            /** @description Verification challenge started */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": Record<string, never>;
+                };
+            };
+            401: components["responses"]["UnauthorizedError"];
+        };
+    };
+    getReceptionDemoCode: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                verification_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description One-time code with a warning that no message was sent */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": Record<string, never>;
+                };
+            };
+            404: components["responses"]["NotFoundError"];
+        };
+    };
+    verifyReceptionPatient: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    otp_code: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Verified patient-safe display status; no verification token is returned */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": Record<string, never>;
+                };
+            };
+            401: components["responses"]["UnauthorizedError"];
+        };
+    };
+    registerReceptionPatient: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    full_name: string;
+                    /** Format: date */
+                    date_of_birth: string;
+                    gender: string;
+                    phone_number: string;
+                    /** Format: email */
+                    email?: string | null;
+                    consent_recorded: boolean;
+                    explicit_confirmation: boolean;
+                };
+            };
+        };
+        responses: {
+            /** @description Registration and verification completed */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": Record<string, never>;
+                };
+            };
+            401: components["responses"]["UnauthorizedError"];
+        };
+    };
+    listReceptionDepartments: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Hospital departments */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": Record<string, never>;
+                };
+            };
+            401: components["responses"]["UnauthorizedError"];
+        };
+    };
+    listReceptionDoctors: {
+        parameters: {
+            query?: {
+                department_id?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Doctors and specialties */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": Record<string, never>;
+                };
+            };
+            401: components["responses"]["UnauthorizedError"];
+        };
+    };
+    getReceptionAvailability: {
+        parameters: {
+            query: {
+                date_from: string;
+                date_to: string;
+                department_id?: string;
+                doctor_id?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Available slots from the appointment service */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": Record<string, never>;
+                };
+            };
+            401: components["responses"]["UnauthorizedError"];
+        };
+    };
+    listReceptionPatientAppointments: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Verified patient's appointments */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": Record<string, never>;
+                };
+            };
+            401: components["responses"]["UnauthorizedError"];
+            403: components["responses"]["ForbiddenError"];
+        };
+    };
+    bookReceptionAppointment: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** Format: uuid */
+                    slot_id: string;
+                    consultation_type: string;
+                    visit_reason?: string | null;
+                    explicit_confirmation: boolean;
+                };
+            };
+        };
+        responses: {
+            /** @description Appointment and notification delivery status */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": Record<string, never>;
+                };
+            };
+            401: components["responses"]["UnauthorizedError"];
+            403: components["responses"]["ForbiddenError"];
+        };
+    };
+    requestReceptionHumanAssistance: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Escalation recorded */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": Record<string, never>;
+                };
+            };
+            401: components["responses"]["UnauthorizedError"];
+        };
+    };
+    transcribeReceptionSpeech: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": {
+                    /** Format: binary */
+                    audio: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Local transcription result */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": Record<string, never>;
+                };
+            };
+            503: components["responses"]["ServiceUnavailableError"];
+        };
+    };
+    synthesizeReceptionSpeech: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    text: string;
+                    language?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Local WAV audio */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "audio/wav": string;
+                };
+            };
+            503: components["responses"]["ServiceUnavailableError"];
+        };
+    };
+    endReceptionSession: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Session ended */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": Record<string, never>;
+                };
+            };
+            401: components["responses"]["UnauthorizedError"];
         };
     };
 }

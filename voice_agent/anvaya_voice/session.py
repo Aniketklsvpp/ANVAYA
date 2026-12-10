@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import time
 from dataclasses import dataclass, field
 from enum import Enum
 
@@ -13,6 +14,10 @@ from anvaya_voice.logging_utils import get_structured_logger, log_event
 from anvaya_voice.providers.base import LLMProvider, STTProvider, TTSAudioChunk, TTSProvider
 
 logger = get_structured_logger("anvaya_voice.session")
+
+
+class CallInitializationError(RuntimeError):
+    """Raised when a configured live backend cannot establish a call session."""
 
 
 class SessionState(str, Enum):
@@ -37,6 +42,7 @@ class VoiceSession:
     state: SessionState = SessionState.IDLE
     silence_timeouts: int = 0
     max_silence_timeouts: int = 2
+    call_started_at: float | None = None
     context: ConversationContext = field(init=False)
     conversation: ConversationManager = field(init=False)
 
@@ -54,21 +60,60 @@ class VoiceSession:
             try:
                 if getattr(self.backend, "hospital_id", None) is None:
                     resolve_fn = getattr(self.backend, "resolve_hospital_context", None)
-                    if callable(resolve_fn):
-                        await resolve_fn(did_number="+918040001100")
-                start_fn = getattr(self.backend, "start_call", None)
-                if callable(start_fn):
-                    await start_fn(
-                        external_call_sid=self.session_id,
-                        dialed_number="+918040001100",
+                    if not callable(resolve_fn):
+                        raise CallInitializationError("Live backend cannot resolve hospital routing.")
+                    dialed_number = getattr(self.backend, "dialed_number", None) or getattr(
+                        self.backend, "fallback_did_number", None
                     )
+                    if not dialed_number:
+                        raise CallInitializationError("Live call initialization requires a configured DID.")
+                    resolution = await resolve_fn(did_number=dialed_number)
+                    if not resolution.accepted:
+                        raise CallInitializationError(
+                            f"Hospital routing failed ({resolution.status_label})."
+                        )
+                start_fn = getattr(self.backend, "start_call", None)
+                if not callable(start_fn):
+                    raise CallInitializationError("Live backend does not support call-session creation.")
+                dialed_number = getattr(self.backend, "dialed_number", None) or getattr(
+                    self.backend, "fallback_did_number", None
+                )
+                if not dialed_number:
+                    raise CallInitializationError("Live call initialization requires a configured DID.")
+                result = await start_fn(
+                    external_call_sid=self.session_id,
+                    dialed_number=dialed_number,
+                )
+                if not result.accepted:
+                    raise CallInitializationError(
+                        f"Backend call-session creation failed ({result.status_label})."
+                    )
+                if getattr(self.backend, "call_id", None) is None:
+                    raise CallInitializationError(
+                        "Backend accepted call-session creation without returning a call ID."
+                    )
+                self.call_started_at = time.monotonic()
+            except CallInitializationError as exc:
+                self.state = SessionState.CLOSED
+                log_event(
+                    logger,
+                    "live_call_init_failed",
+                    session_id=self.session_id,
+                    error=type(exc).__name__,
+                    reason=str(exc),
+                )
+                raise
             except Exception as exc:
+                self.state = SessionState.CLOSED
                 log_event(
                     logger,
                     "live_call_init_failed",
                     session_id=self.session_id,
                     error=type(exc).__name__,
                 )
+                raise CallInitializationError(
+                    f"Live backend call initialization failed ({type(exc).__name__})."
+                ) from exc
         log_event(logger, "session_started", session_id=self.session_id)
         greeting = self.conversation.get_greeting()
         return await self._speak(greeting)
@@ -121,10 +166,10 @@ class VoiceSession:
     @staticmethod
     def _silence_escalation_message(language: LanguageMode) -> str:
         if language == LanguageMode.HINDI:
-            return "कोई उत्तर न मिलने के कारण मैं आपकी कॉल हमारे रिसेप्शन स्टाफ को ट्रांसफर कर रही हूँ।"
+            return "कोई उत्तर न मिलने के कारण मैं आपकी सहायता को रिसेप्शन स्टाफ के पास दर्ज कर रही हूँ।"
         if language == LanguageMode.HINGLISH:
-            return "Response na milne ke kaaran main aapki call hamare reception staff ko transfer kar rahi hoon."
-        return "Since I haven't heard back from you, I am transferring your call to our reception staff."
+            return "Response na milne ke kaaran main aapki madad reception staff ke paas request kar rahi hoon."
+        return "Since I haven't heard back from you, I am recording your request for reception staff."
 
     async def process_audio_turn(
         self, audio_bytes: bytes, *, language_hint: str | None = None
@@ -135,7 +180,10 @@ class VoiceSession:
 
         self.state = SessionState.LISTENING
         transcript = await self.stt.transcribe_audio(audio_bytes, language_hint=language_hint)
-        return await self._process_transcript_text(transcript.text)
+        return await self._process_transcript_text(
+            transcript.text,
+            confidence=transcript.confidence,
+        )
 
     async def process_text_turn(self, text: str) -> tuple[TurnResult, list[TTSAudioChunk]]:
         """Process one text utterance (for local CLI testing without microphone/LiveKit)."""
@@ -144,13 +192,19 @@ class VoiceSession:
 
         self.state = SessionState.LISTENING
         transcript = await self.stt.transcribe_text_input(text)
-        return await self._process_transcript_text(transcript.text)
+        return await self._process_transcript_text(
+            transcript.text,
+            confidence=transcript.confidence,
+        )
 
     async def _process_transcript_text(
-        self, text: str
+        self, text: str, *, confidence: float | None = None
     ) -> tuple[TurnResult, list[TTSAudioChunk]]:
         self.state = SessionState.THINKING
-        turn_result = await self.conversation.handle_user_utterance(text)
+        turn_result = await self.conversation.handle_user_utterance(
+            text,
+            low_confidence=confidence is not None and confidence < 0.35,
+        )
 
         if turn_result.confirmed_action is not None:
             op_res = await self.backend.submit_confirmed_action(
@@ -198,18 +252,57 @@ class VoiceSession:
         return chunks
 
     async def close(self) -> None:
-        await self.tts.cancel_active_synthesis()
-        if not self.backend.is_mock_client and getattr(self.backend, "call_id", None) is not None:
-            end_fn = getattr(self.backend, "end_call", None)
-            if callable(end_fn):
+        try:
+            await self.tts.cancel_active_synthesis()
+        except Exception as exc:
+            log_event(
+                logger,
+                "tts_cleanup_failed",
+                session_id=self.session_id,
+                error=type(exc).__name__,
+            )
+        try:
+            if not self.backend.is_mock_client and getattr(self.backend, "call_id", None) is not None:
+                end_fn = getattr(self.backend, "end_call", None)
+                if callable(end_fn):
+                    duration_seconds = (
+                        max(0, int(time.monotonic() - self.call_started_at))
+                        if self.call_started_at is not None
+                        else 0
+                    )
+                    result = await end_fn(
+                        end_reason="CALLER_HANGUP",
+                        duration_seconds=duration_seconds,
+                    )
+                    if not result.accepted:
+                        log_event(
+                            logger,
+                            "live_call_end_rejected",
+                            session_id=self.session_id,
+                            status=result.status_label,
+                        )
+        except Exception as exc:
+            log_event(
+                logger,
+                "live_call_end_failed",
+                session_id=self.session_id,
+                error=type(exc).__name__,
+            )
+        finally:
+            for provider_name, provider in (
+                ("stt", self.stt),
+                ("tts", self.tts),
+                ("llm", self.llm),
+            ):
                 try:
-                    await end_fn(end_reason="COMPLETED", duration_seconds=0)
+                    await provider.aclose()
                 except Exception as exc:
                     log_event(
                         logger,
-                        "live_call_end_failed",
+                        "provider_cleanup_failed",
                         session_id=self.session_id,
+                        provider=provider_name,
                         error=type(exc).__name__,
                     )
-        self.state = SessionState.CLOSED
-        log_event(logger, "session_closed", session_id=self.session_id)
+            self.state = SessionState.CLOSED
+            log_event(logger, "session_closed", session_id=self.session_id)

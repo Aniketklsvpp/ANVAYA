@@ -5,11 +5,9 @@ import os
 from pathlib import Path
 from uuid import uuid4
 
-from fastapi.routing import APIRoute
 import pytest
-from sqlalchemy import text
-from sqlalchemy.ext.asyncio import create_async_engine
 import yaml
+from sqlalchemy import text
 
 from app.api.v1.dashboard import stream_dashboard_events
 from app.core.dependencies import TenantContext
@@ -51,7 +49,7 @@ async def test_dashboard_endpoints_permissions_and_accuracy(client, test_setting
             "reason_code": "CLINICAL_RED_FLAG",
             "severity": "CRITICAL",
             "summary": "Severe chest tightness reported.",
-            "recommended_next_action": "Transfer to emergency triage.",
+            "recommended_next_action": "Review the escalation and contact triage through approved hospital channels.",
         },
     )
 
@@ -185,7 +183,7 @@ async def test_sse_auth_persistent_replay_heartbeats_and_tenant_isolation(client
     assert r_cross.status_code == 403
 
 
-def test_openapi_route_parity_36_of_36(client):
+def test_openapi_route_parity_54_of_54(client):
     spec_path = Path(__file__).resolve().parents[3] / "contracts" / "openapi.yaml"
     spec = yaml.safe_load(spec_path.read_text(encoding="utf-8"))
 
@@ -203,7 +201,7 @@ def test_openapi_route_parity_36_of_36(client):
         for method in item
         if method in {"get", "post", "put", "patch", "delete"}
     }
-    assert len(expected_ops) == 36
+    assert len(expected_ops) == 74
     assert expected_ops == implemented_ops
 
 
@@ -214,8 +212,9 @@ async def test_postgres_jsonb_and_tables_when_configured(db_engine, seeded_data)
         pytest.skip("TEST_DATABASE_URL is not configured for PostgreSQL; covered in GitHub Actions PostgreSQL 16 CI.")
 
     from sqlalchemy.exc import IntegrityError
-    from app.models.events import RealtimeEventRecord
     from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+
+    from app.models.events import RealtimeEventRecord
 
     async with db_engine.connect() as conn:
         tables = (

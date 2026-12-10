@@ -9,8 +9,11 @@ live external service.
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
+from collections.abc import AsyncIterator, Sequence
 from dataclasses import dataclass, field
-from typing import AsyncIterator, Sequence
+
+LOW_CONFIDENCE_STT_PREFIX = "[anvaya-stt-low-confidence] "
+LOW_CONFIDENCE_SAFETY_MARKERS = frozenset({"emergency", "human"})
 
 
 @dataclass(frozen=True)
@@ -19,7 +22,7 @@ class STTTranscript:
 
     text: str
     language_hint: str = "en"
-    confidence: float = 1.0
+    confidence: float | None = None
     is_final: bool = True
     is_mock: bool = False
 
@@ -60,6 +63,9 @@ class STTProvider(ABC):
     provider_name: str = "base"
     is_live_service: bool = False
 
+    async def aclose(self) -> None:
+        """Release provider resources when a voice session closes."""
+
     @abstractmethod
     async def transcribe_audio(
         self, audio_bytes: bytes, *, language_hint: str | None = None
@@ -85,6 +91,9 @@ class TTSProvider(ABC):
     provider_name: str = "base"
     is_live_service: bool = False
 
+    async def aclose(self) -> None:
+        """Release provider resources when a voice session closes."""
+
     @abstractmethod
     async def synthesize(
         self, text: str, *, language: str = "en"
@@ -103,6 +112,9 @@ class LLMProvider(ABC):
 
     provider_name: str = "base"
     is_live_service: bool = False
+
+    async def aclose(self) -> None:
+        """Release provider resources when a voice session closes."""
 
     @abstractmethod
     async def generate(

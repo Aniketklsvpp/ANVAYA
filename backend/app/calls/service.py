@@ -1,9 +1,11 @@
 """Call session lifecycle service."""
 
+from typing import Any, cast
 from uuid import UUID
 
 from fastapi import status
 from sqlalchemy import select, update
+from sqlalchemy.engine import CursorResult
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.audit.service import record_audit_log
@@ -193,17 +195,26 @@ async def end_call_session(
     payload: EndCallRequest,
     actor_id: str,
 ) -> CallSessionResponse:
-    res = await db.execute(
+    stmt = (
         select(CallSession, PatientJourney)
         .join(PatientJourney, CallSession.journey_id == PatientJourney.id)
         .where(CallSession.id == call_id, CallSession.hospital_id == hospital_id)
     )
+    if db.get_bind().dialect.name == "postgresql":
+        stmt = stmt.with_for_update(of=CallSession)
+    res = await db.execute(stmt)
     row = res.first()
     if row is None:
         raise AppError(status.HTTP_404_NOT_FOUND, "RESOURCE_NOT_FOUND", "Call session not found.")
     call, journey = row
 
     if call.status != CallStatus.ACTIVE.value:
+        if (
+            call.end_reason == payload.end_reason.value
+            and call.duration_seconds == payload.duration_seconds
+            and call.summary_note == payload.summary_note
+        ):
+            return _to_call_response(call, journey)
         raise AppError(status.HTTP_409_CONFLICT, "CALL_ALREADY_ENDED", "Call session has already ended.")
 
     now = utcnow()
@@ -267,3 +278,64 @@ async def end_call_session(
     await db.refresh(call)
     await db.refresh(journey)
     return _to_call_response(call, journey)
+
+
+async def update_call_language(
+    db: AsyncSession,
+    *,
+    hospital_id: UUID,
+    call_id: UUID,
+    language: str,
+    actor_id: str,
+    journey_id: UUID | None = None,
+) -> bool:
+    """Atomically update active CallSession.language without altering verification or journey state.
+
+    Returns False without modifying unrelated or completed calls.
+    """
+    now = utcnow()
+    stmt = (
+        update(CallSession)
+        .where(
+            CallSession.id == call_id,
+            CallSession.hospital_id == hospital_id,
+            CallSession.status == CallStatus.ACTIVE.value,
+        )
+        .values(language=language, updated_at=now)
+    )
+    res = cast(CursorResult[Any], await db.execute(stmt))
+    if res.rowcount != 1:
+        await db.rollback()
+        return False
+
+    journey_filter = (
+        (PatientJourney.id == journey_id) | (PatientJourney.active_call_id == call_id)
+        if journey_id is not None
+        else (PatientJourney.active_call_id == call_id)
+    )
+    journeys = (
+        await db.execute(
+            select(PatientJourney).where(
+                PatientJourney.hospital_id == hospital_id,
+                journey_filter,
+            )
+        )
+    ).scalars().all()
+    for journey in journeys:
+        checkpoint = dict(journey.checkpoint or {})
+        checkpoint["language"] = language
+        journey.checkpoint = checkpoint
+
+    record_audit_log(
+        db,
+        hospital_id=hospital_id,
+        call_id=call_id,
+        actor_type=ActorType.VOICE_AGENT,
+        actor_id=actor_id,
+        action="CALL_LANGUAGE_UPDATED",
+        resource_type="call_session",
+        resource_id=str(call_id),
+        metadata={"language": language},
+    )
+    await db.commit()
+    return True

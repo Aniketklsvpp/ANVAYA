@@ -5,7 +5,15 @@ import type {
   ConnectionState,
   DashboardEvent,
   EscalationAlert,
+  IntegrationsSnapshot,
+  KnowledgeCategory,
+  KnowledgeDocumentItem,
+  KnowledgeQueryTestResult,
+  KnowledgeSubsystemStatus,
+  NotificationHistoryItem,
+  OperationalAvailabilityData,
   SupervisorSnapshot,
+  TransferActionResult,
 } from "../types/supervisor";
 
 const DEMO_CALLS: CallSessionRecord[] = [
@@ -85,9 +93,9 @@ const DEMO_CALLS: CallSessionRecord[] = [
     startTime: "15:36:05",
     durationSeconds: 92,
     language: "en",
-    conversationStatus: "Escalated to triage nurse",
+    conversationStatus: "Escalation request recorded",
     currentJourneyStage: "escalation",
-    currentOperation: "Human handoff active",
+    currentOperation: "Escalation record awaiting staff review",
     callStatus: "escalated",
     patientVerified: false,
     responseLatencyMs: 410,
@@ -110,7 +118,7 @@ const DEMO_CALLS: CallSessionRecord[] = [
       {
         id: "t5",
         speaker: "anvaya",
-        text: "I cannot provide medical advice, diagnoses, or treatment recommendations. Please stay on the line while I initiate a transfer to our medical staff.",
+        text: "I cannot provide medical advice, diagnoses, or treatment recommendations. A request for staff assistance has been recorded, but this does not connect your call to staff. If this may be an emergency, call 108 immediately.",
         timestamp: "15:36:33",
         language: "en",
       },
@@ -130,7 +138,7 @@ const DEMO_CALLS: CallSessionRecord[] = [
         status: "succeeded",
         latencyMs: 112,
         timestamp: "15:36:32",
-        summary: "Queued to Emergency Triage Desk",
+        summary: "Escalation record created for supervisor review",
       },
     ],
     bookingCompleted: false,
@@ -201,8 +209,8 @@ const DEMO_ESCALATIONS: EscalationAlert[] = [
     urgencyClassification: "URGENT (Backend Safety Engine)",
     callSummary: "Unverified caller reported chest pain since morning and asked for medication.",
     verifiedPatientInfo: null,
-    completedActions: ["safety_evaluate -> ESCALATE", "request_human_handoff -> queued"],
-    handoffStatus: "queued",
+    completedActions: ["safety_evaluate -> ESCALATE", "escalation_record -> OPEN"],
+    status: "OPEN",
     assignedStaff: null,
     createdAt: "15:36:32",
   },
@@ -234,7 +242,7 @@ const DEMO_AUDIT_LOGS: AuditLogEntry[] = [
     category: "escalation",
     actor: "anvaya_voice",
     outcome: "escalated",
-    summary: "Structured handoff alert ESC-901 dispatched to supervisor console.",
+    summary: "Escalation record ESC-901 published to the supervisor console.",
   },
   {
     id: "AUD-304",
@@ -272,10 +280,80 @@ export class MockSupervisorAdapter implements SupervisorApiClient, RealtimeEvent
     };
   }
 
+  async fetchOperationalAvailability(params: {
+    dateFrom: string;
+    dateTo: string;
+    departmentId?: string;
+  }): Promise<OperationalAvailabilityData> {
+    const departments = [
+      { id: "demo-card", name: "Cardiology", code: "CARD" },
+      { id: "demo-orth", name: "Orthopedics", code: "ORTH" },
+    ];
+    const doctors = [
+      {
+        id: "demo-doc-1",
+        fullName: "Dr. Arjun Rao",
+        departmentName: "Cardiology",
+        specialization: "Interventional Cardiology",
+        languages: ["en", "kn", "hi"],
+        acceptingNewPatients: true,
+      },
+      {
+        id: "demo-doc-2",
+        fullName: "Dr. Meera Nair",
+        departmentName: "Orthopedics",
+        specialization: "Orthopedic Surgery",
+        languages: ["en", "hi"],
+        acceptingNewPatients: true,
+      },
+    ];
+    const filteredDocs = params.departmentId
+      ? doctors.filter((d) =>
+          params.departmentId === "demo-card"
+            ? d.departmentName === "Cardiology"
+            : d.departmentName === "Orthopedics",
+        )
+      : doctors;
+    const slots = [
+      {
+        slotId: "demo-slot-1",
+        doctorId: "demo-doc-1",
+        doctorName: "Dr. Arjun Rao",
+        departmentName: "Cardiology",
+        localDate: params.dateFrom,
+        localStartTime: "10:30",
+        consultationType: "IN_PERSON",
+        available: true,
+      },
+      {
+        slotId: "demo-slot-2",
+        doctorId: "demo-doc-2",
+        doctorName: "Dr. Meera Nair",
+        departmentName: "Orthopedics",
+        localDate: params.dateFrom,
+        localStartTime: "14:00",
+        consultationType: "TELECONSULT",
+        available: true,
+      },
+    ].filter((s) =>
+      params.departmentId
+        ? params.departmentId === "demo-card"
+          ? s.departmentName === "Cardiology"
+          : s.departmentName === "Orthopedics"
+        : true,
+    );
+    return {
+      departments,
+      doctors: filteredDocs,
+      slots,
+      branchScoped: true,
+    };
+  }
+
   async acknowledgeEscalation(escalationId: string, staffName: string): Promise<void> {
     this.escalations = this.escalations.map((item) =>
       item.id === escalationId
-        ? { ...item, handoffStatus: "acknowledged", assignedStaff: staffName }
+        ? { ...item, status: "CLAIMED", assignedStaff: staffName }
         : item,
     );
     this.auditLogs = [
@@ -300,7 +378,7 @@ export class MockSupervisorAdapter implements SupervisorApiClient, RealtimeEvent
   ): Promise<void> {
     this.escalations = this.escalations.map((item) =>
       item.id === escalationId
-        ? { ...item, handoffStatus: "transferred", assignedStaff: staffName }
+        ? { ...item, status: "RESOLVED", assignedStaff: staffName }
         : item,
     );
     this.auditLogs = [
@@ -316,6 +394,270 @@ export class MockSupervisorAdapter implements SupervisorApiClient, RealtimeEvent
       },
       ...this.auditLogs,
     ];
+  }
+
+  private knowledgeDocs: KnowledgeDocumentItem[] = [
+    {
+      documentId: "demo-doc-1",
+      hospitalId: "demo-hospital",
+      branchId: null,
+      title: "ICU Visitor Policy — Bannerghatta Campus (Demo)",
+      category: "VISITING_HOURS",
+      language: "en",
+      status: "APPROVED",
+      isApproved: true,
+      version: 1,
+      sourceFormat: "md",
+      sourceFilename: "icu-visiting-hours.md",
+      chunkCount: 1,
+      embeddedChunkCount: 1,
+      submittedBy: "demo-supervisor",
+      approvedBy: "demo-supervisor",
+      rejectionReason: null,
+      ingestionError: null,
+      promptInjectionWarnings: [],
+      ingestedAt: "2026-12-01T09:00:00Z",
+      lastVerifiedAt: "2026-12-01T09:05:00Z",
+    },
+    {
+      documentId: "demo-doc-2",
+      hospitalId: "demo-hospital",
+      branchId: null,
+      title: "Draft Unapproved Tariff Policy (Demo)",
+      category: "BILLING_POLICY",
+      language: "en",
+      status: "PENDING_APPROVAL",
+      isApproved: false,
+      version: 1,
+      sourceFormat: "txt",
+      sourceFilename: "draft-tariff.txt",
+      chunkCount: 1,
+      embeddedChunkCount: 1,
+      submittedBy: "demo-supervisor",
+      approvedBy: null,
+      rejectionReason: null,
+      ingestionError: null,
+      promptInjectionWarnings: [],
+      ingestedAt: "2026-12-02T10:00:00Z",
+      lastVerifiedAt: "2026-12-02T10:00:00Z",
+    },
+  ];
+
+  async fetchKnowledgeStatus(): Promise<KnowledgeSubsystemStatus> {
+    return {
+      pgvectorAvailable: false,
+      pgvectorInstalled: false,
+      pgvectorActivationHint: "Demo mode: using mock synthetic knowledge documents.",
+      embeddingProvider: "local_onnx",
+      embeddingModel: "Xenova/multilingual-e5-small",
+      embeddingDimensions: 384,
+      embeddingsReady: true,
+      keywordFallbackActive: true,
+      totalDocuments: this.knowledgeDocs.length,
+      approvedDocuments: this.knowledgeDocs.filter((d) => d.isApproved).length,
+      pendingDocuments: this.knowledgeDocs.filter((d) => d.status === "PENDING_APPROVAL").length,
+      totalChunks: this.knowledgeDocs.length,
+      embeddedChunksMatchingModel: this.knowledgeDocs.length,
+    };
+  }
+
+  async fetchKnowledgeDocuments(): Promise<KnowledgeDocumentItem[]> {
+    return structuredClone(this.knowledgeDocs);
+  }
+
+  async ingestKnowledgeDocument(payload: {
+    title: string;
+    category: KnowledgeCategory;
+    language: string;
+    content: string;
+    sourceFormat: "txt" | "md" | "text";
+    sourceFilename?: string | null;
+    submitForApproval?: boolean;
+  }): Promise<KnowledgeDocumentItem> {
+    const now = new Date().toISOString();
+    const doc: KnowledgeDocumentItem = {
+      documentId: `demo-doc-${Date.now()}`,
+      hospitalId: "demo-hospital",
+      branchId: null,
+      title: payload.title,
+      category: payload.category,
+      language: payload.language,
+      status: payload.submitForApproval === false ? "UPLOADED" : "PENDING_APPROVAL",
+      isApproved: false,
+      version: 1,
+      sourceFormat: payload.sourceFormat,
+      sourceFilename: payload.sourceFilename ?? null,
+      chunkCount: 1,
+      embeddedChunkCount: 1,
+      submittedBy: "demo-supervisor",
+      approvedBy: null,
+      rejectionReason: null,
+      ingestionError: null,
+      promptInjectionWarnings: [],
+      ingestedAt: now,
+      lastVerifiedAt: now,
+    };
+    this.knowledgeDocs = [doc, ...this.knowledgeDocs];
+    return structuredClone(doc);
+  }
+
+  async reviewKnowledgeDocument(
+    documentId: string,
+    action: "APPROVE" | "REJECT" | "ARCHIVE",
+    rejectionReason?: string,
+  ): Promise<KnowledgeDocumentItem> {
+    const now = new Date().toISOString();
+    this.knowledgeDocs = this.knowledgeDocs.map((d) => {
+      if (d.documentId !== documentId) return d;
+      if (action === "APPROVE") {
+        return {
+          ...d,
+          status: "APPROVED",
+          isApproved: true,
+          approvedBy: "demo-supervisor",
+          rejectionReason: null,
+          lastVerifiedAt: now,
+        };
+      }
+      if (action === "REJECT") {
+        return {
+          ...d,
+          status: "REJECTED",
+          isApproved: false,
+          rejectionReason: rejectionReason ?? "Rejected in demo mode",
+        };
+      }
+      return { ...d, status: "ARCHIVED", isApproved: false };
+    });
+    const found = this.knowledgeDocs.find((d) => d.documentId === documentId);
+    if (!found) throw new Error("Demo knowledge document not found.");
+    return structuredClone(found);
+  }
+
+  async testKnowledgeQuery(params: { query: string }): Promise<KnowledgeQueryTestResult> {
+    const q = params.query.toLowerCase();
+    const hit = this.knowledgeDocs.find(
+      (d) => d.isApproved && d.title.toLowerCase().includes("icu") && q.includes("icu"),
+    );
+    if (!hit) {
+      return {
+        found: false,
+        answerPolicy: "DO_NOT_FABRICATE",
+        retrievalMode: "none",
+        fallbackMessage: "No approved hospital policy found for this query; offer human desk transfer.",
+        snippets: [],
+      };
+    }
+    return {
+      found: true,
+      answerPolicy: "USE_ONLY_APPROVED_SNIPPETS",
+      retrievalMode: "hybrid",
+      fallbackMessage: null,
+      snippets: [
+        {
+          documentId: hit.documentId,
+          title: hit.title,
+          category: hit.category,
+          content: "ICU visiting hours are 11:00 AM to 12:00 PM and 5:00 PM to 6:00 PM daily.",
+          confidence: 0.92,
+          lastVerifiedAt: hit.lastVerifiedAt,
+          sectionHeading: hit.title,
+          retrievalMode: "hybrid",
+        },
+      ],
+    };
+  }
+
+  private demoNotifications: NotificationHistoryItem[] = [
+    {
+      notificationId: "NOTIF-DEMO-01",
+      patientId: "PT-88399",
+      channel: "WHATSAPP",
+      templateCode: "APPOINTMENT_CONFIRMED",
+      status: "FAILED",
+      providerName: "mock",
+      destinationMasked: "+91****4310",
+      retryCount: 1,
+      lastError: "Mock provider: WhatsApp Cloud API credentials are not configured.",
+      triggerEvent: "APPOINTMENT_BOOKED",
+      createdAt: "2026-12-01T15:25:35Z",
+    },
+  ];
+
+  async requestEscalationTransfer(
+    escalationId: string,
+    destinationType: string,
+  ): Promise<TransferActionResult> {
+    this.escalations = this.escalations.map((esc) =>
+      esc.id === escalationId
+        ? {
+            ...esc,
+            transferState: "TRANSFER_FAILED",
+            transferDestinationType: destinationType,
+            transferFailureReason: "Demo mode: SIP transfer is not configured locally.",
+          }
+        : esc,
+    );
+    return {
+      escalationId,
+      transferState: "TRANSFER_FAILED",
+      destinationMasked: null,
+      failureReason: "Demo mode: SIP transfer is not configured locally.",
+      fallbackInstructions: "Call the hospital front desk manually in demo mode.",
+    };
+  }
+
+  async fetchIntegrationsSnapshot(): Promise<IntegrationsSnapshot> {
+    return {
+      telephony: {
+        telephonyProvider: "local_sim",
+        localVoiceWorkerReady: true,
+        livekitConnectivityReady: false,
+        sipTrunkReady: false,
+        inboundDispatchReady: false,
+        humanTransferReady: false,
+        pstnOperational: false,
+        fallbackDidConfigured: false,
+        detail: "Demo simulator active; live SIP trunk and external PSTN carrier are not configured.",
+      },
+      his: {
+        providerMode: "mock_his",
+        configured: true,
+        operational: true,
+        fhirBaseUrlConfigured: false,
+        detail: "Local seeded PostgreSQL HIS mode active; FHIR R4 base URL not configured.",
+      },
+      notifications: {
+        notificationProviderMode: "mock",
+        eventTriggersEnabled: true,
+        channels: {
+          WHATSAPP: { enabled: false, configured: false, status: "mock_or_unconfigured" },
+          SMS: { mode: "mock", configured: false, status: "mock_or_unconfigured" },
+          EMAIL: { mode: "mock", configured: false, status: "mock_or_unconfigured" },
+        },
+        limitations: [
+          "Official Meta WhatsApp Cloud API requires Business Account & approved templates.",
+          "SMS and Email require configured external provider credentials.",
+        ],
+      },
+      recentNotifications: structuredClone(this.demoNotifications),
+    };
+  }
+
+  async retryNotification(notificationId: string): Promise<NotificationHistoryItem> {
+    this.demoNotifications = this.demoNotifications.map((n) =>
+      n.notificationId === notificationId
+        ? {
+            ...n,
+            retryCount: n.retryCount + 1,
+            status: "FAILED",
+            lastError: "Mock provider: live gateway not configured.",
+          }
+        : n,
+    );
+    const updated = this.demoNotifications.find((n) => n.notificationId === notificationId);
+    if (!updated) throw new Error("Notification not found.");
+    return structuredClone(updated);
   }
 
   connect(

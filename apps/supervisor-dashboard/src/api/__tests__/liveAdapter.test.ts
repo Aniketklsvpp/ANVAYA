@@ -1,7 +1,77 @@
 import { describe, expect, it } from "vitest";
-import { BackendApiError, LiveSupervisorAdapter } from "../liveAdapter";
+import {
+  applyCallContractEvent,
+  BackendApiError,
+  LiveSupervisorAdapter,
+} from "../liveAdapter";
+import type { CallSessionRecord, ContractRealtimeEvent } from "../../types/supervisor";
 
 describe("LiveSupervisorAdapter", () => {
+  it("applies verification, appointment, and actual transfer events to the right call", () => {
+    const call: CallSessionRecord = {
+      callRef: "call-1",
+      hospitalName: "hospital-1",
+      branchName: "branch-1",
+      startTime: "2026-12-01T10:00:00Z",
+      durationSeconds: 30,
+      language: "en",
+      conversationStatus: "ACTIVE",
+      currentJourneyStage: "identification",
+      currentOperation: "CALL_STARTED",
+      callStatus: "active",
+      patientVerified: false,
+      responseLatencyMs: null,
+      extractedInfo: {},
+      journeyHistory: [],
+      transcript: [],
+      toolCalls: [],
+      bookingCompleted: false,
+    };
+    const event = (
+      event_type: ContractRealtimeEvent["event_type"],
+      payload: Record<string, unknown>,
+    ): ContractRealtimeEvent => ({
+      event_id: "event-1",
+      event_type,
+      hospital_id: "hospital-1",
+      occurred_at: "2026-12-01T10:01:00Z",
+      payload: { call_id: "call-1", ...payload },
+    });
+
+    const verified = applyCallContractEvent(
+      call,
+      event("patient.verified", { journey_state: "APPOINTMENT_CONFIRMED" }),
+    );
+    expect(verified.patientVerified).toBe(true);
+    expect(verified.currentJourneyStage).toBe("appointment");
+
+    const booked = applyCallContractEvent(
+      verified,
+      event("appointment.booked", { appointment_id: "appointment-1" }),
+    );
+    expect(booked.bookingCompleted).toBe(true);
+
+    const cancelled = applyCallContractEvent(
+      booked,
+      event("appointment.cancelled", { appointment_id: "appointment-1" }),
+    );
+    expect(cancelled.bookingCompleted).toBe(false);
+    expect(cancelled.currentJourneyStage).toBe("appointment");
+
+    const transferred = applyCallContractEvent(
+      call,
+      event("call.ended", { status: "TRANSFERRED" }),
+    );
+    expect(transferred.callStatus).toBe("transferred");
+    expect(transferred.conversationStatus).toBe("TRANSFERRED");
+
+    const unrelated = applyCallContractEvent(
+      call,
+      { ...event("patient.verified", {}), payload: { call_id: "call-2" } },
+    );
+    expect(unrelated).toBe(call);
+  });
+
   it("fails clearly when live configuration is missing", () => {
     expect(
       () =>
@@ -42,6 +112,64 @@ describe("LiveSupervisorAdapter", () => {
     expect(seenAuth[0]).toBe("Bearer sup-jwt");
   });
 
+  it("preserves escalation lifecycle statuses and the backend pending count", async () => {
+    const statuses = ["OPEN", "CLAIMED", "RESOLVED", "CLOSED"] as const;
+    const mockFetch: typeof fetch = async (input) => {
+      const req = input as Request;
+      const path = new URL(req.url).pathname;
+      if (path.endsWith("/dashboard/overview")) {
+        return Response.json({
+          active_calls_count: 0,
+          open_escalations_count: 2,
+          critical_escalations_count: 0,
+          journeys_by_state: {},
+          appointments_booked_today: 0,
+          generated_at: "2026-12-01T10:00:00Z",
+        });
+      }
+      if (path.endsWith("/dashboard/escalations")) {
+        return Response.json({
+          total: statuses.length,
+          limit: 50,
+          offset: 0,
+          items: statuses.map((status) => ({
+            escalation_id: `esc-${status.toLowerCase()}`,
+            hospital_id: "11111111-1111-1111-1111-111111111111",
+            call_id: "call-1",
+            journey_id: "journey-1",
+            is_patient_verified: false,
+            patient_id: null,
+            status,
+            reason_code: "CLINICAL_RED_FLAG",
+            severity: "HIGH",
+            summary: "Escalation lifecycle test",
+            recommended_next_action: "Route to triage",
+            assigned_staff_id: null,
+            created_at: "2026-12-01T10:00:00Z",
+          })),
+        });
+      }
+      if (path.endsWith("/dashboard/calls")) {
+        return Response.json({ total: 0, limit: 50, offset: 0, items: [] });
+      }
+      if (path.endsWith("/dashboard/audit-logs")) {
+        return Response.json({ total: 0, limit: 50, offset: 0, items: [] });
+      }
+      throw new Error(`Unexpected request: ${req.url}`);
+    };
+
+    const adapter = new LiveSupervisorAdapter({
+      baseUrl: "http://localhost:8000/api/v1",
+      token: "sup-jwt",
+      hospitalId: "11111111-1111-1111-1111-111111111111",
+      fetchImpl: mockFetch,
+    });
+
+    const snapshot = await adapter.fetchSnapshot();
+    expect(snapshot.escalations.map((item) => item.status)).toEqual(statuses);
+    expect(snapshot.overview?.openEscalationsCount).toBe(2);
+  });
+
   it("sends CLAIM and RESOLVE escalation actions cleanly", async () => {
     const requests: Array<{ url: string; body: string }> = [];
     const mockFetch: typeof fetch = async (input) => {
@@ -72,6 +200,153 @@ describe("LiveSupervisorAdapter", () => {
       staff_id: "Dr. Supervisor",
       resolution_notes: "Handled by triage",
     });
+  });
+
+  it("preserves Kannada/Kanglish language, computes call duration, and hydrates call details", async () => {
+    const mockFetch: typeof fetch = async (input) => {
+      const req = input as Request;
+      const url = new URL(req.url);
+      if (url.pathname.endsWith("/dashboard/overview")) {
+        return Response.json({
+          hospital_id: "11111111-1111-1111-1111-111111111111",
+          active_calls_count: 0,
+          open_escalations_count: 0,
+          critical_escalations_count: 0,
+          journeys_by_state: { APPOINTMENT_CONFIRMED: 1 },
+          appointments_booked_today: 1,
+          generated_at: "2026-12-01T10:05:00Z",
+        });
+      }
+      if (url.pathname.endsWith("/dashboard/calls")) {
+        return Response.json({
+          total: 2,
+          limit: 20,
+          offset: 0,
+          items: [
+            {
+              call_id: "call-kn-1",
+              branch_id: "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa",
+              status: "ENDED",
+              journey_id: "journey-kn-1",
+              journey_state: "ESCALATION",
+              intent: "BOOK_APPOINTMENT",
+              is_patient_verified: true,
+              language: "kn",
+              has_open_escalation: false,
+              started_at: "2026-12-01T10:00:00Z",
+              ended_at: "2026-12-01T10:02:05Z",
+            },
+            {
+              call_id: "call-kang-2",
+              branch_id: null,
+              status: "COMPLETED",
+              journey_id: "journey-kang-2",
+              journey_state: "CALL_STARTED",
+              intent: null,
+              is_patient_verified: false,
+              language: "kanglish",
+              has_open_escalation: false,
+              started_at: "2026-12-01T10:00:00Z",
+              ended_at: "2026-12-01T10:00:30Z",
+            },
+            {
+              call_id: "call-transfer-3",
+              branch_id: "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa",
+              status: "TRANSFERRED",
+              journey_id: "journey-transfer-3",
+              journey_state: "ESCALATION",
+              intent: "HUMAN_HELP",
+              is_patient_verified: false,
+              language: "en",
+              has_open_escalation: true,
+              started_at: "2026-12-01T10:00:00Z",
+              ended_at: "2026-12-01T10:00:30Z",
+            },
+          ],
+        });
+      }
+      if (url.pathname.endsWith("/dashboard/escalations")) {
+        return Response.json({ total: 0, limit: 20, offset: 0, items: [] });
+      }
+      if (url.pathname.endsWith("/dashboard/audit-logs")) {
+        return Response.json({
+          total: 1,
+          limit: 20,
+          offset: 0,
+          items: [
+            {
+              audit_id: "aud-1",
+              hospital_id: "11111111-1111-1111-1111-111111111111",
+              call_id: "call-kn-1",
+              actor_type: "VOICE_AGENT",
+              actor_id: "local-receptionist",
+              action: "APPOINTMENT_BOOKED",
+              resource_type: "appointment",
+              resource_id: "appt-1",
+              metadata: {},
+              occurred_at: "2026-12-01T10:01:30Z",
+            },
+          ],
+        });
+      }
+      if (url.pathname.endsWith("/calls/call-kn-1")) {
+        return Response.json({
+          call_id: "call-kn-1",
+          hospital_id: "11111111-1111-1111-1111-111111111111",
+          branch_id: "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa",
+          external_call_sid: "WEB-123",
+          status: "ACTIVE",
+          journey_id: "journey-kn-1",
+          journey_state: "APPOINTMENT_CONFIRMED",
+          is_patient_verified: true,
+          verified_patient_id: null,
+          language: "kanglish",
+          started_at: "2026-12-01T10:00:00Z",
+          ended_at: null,
+        });
+      }
+      if (url.pathname.endsWith("/journeys/journey-kn-1/history")) {
+        return Response.json({
+          journey_id: "journey-kn-1",
+          transitions: [
+            {
+              transition_id: "tr-1",
+              call_id: "call-kn-1",
+              from_state: "CALL_STARTED",
+              to_state: "APPOINTMENT_CONFIRMED",
+              actor_type: "VOICE_AGENT",
+              actor_id: "local-receptionist",
+              reason: "Confirmed slot",
+              occurred_at: "2026-12-01T10:01:30Z",
+            },
+          ],
+        });
+      }
+      throw new Error(`Unexpected request: ${req.url}`);
+    };
+
+    const adapter = new LiveSupervisorAdapter({
+      baseUrl: "http://localhost:8000/api/v1",
+      token: "sup-jwt",
+      hospitalId: "11111111-1111-1111-1111-111111111111",
+      fetchImpl: mockFetch,
+    });
+
+    const snap = await adapter.fetchSnapshot();
+    expect(snap.calls[0].language).toBe("kn");
+    expect(snap.calls[0].durationSeconds).toBe(125);
+    expect(snap.calls[0].toolCalls).toHaveLength(1);
+    expect(snap.calls[0].toolCalls[0].latencyMs).toBeNull();
+    expect(snap.calls[1].language).toBe("kanglish");
+    expect(snap.calls[1].durationSeconds).toBe(30);
+    expect(snap.calls[0].callStatus).toBe("completed");
+    expect(snap.calls[2].callStatus).toBe("transferred");
+
+    const details = await adapter.fetchCallDetails("call-kn-1", "journey-kn-1");
+    expect(details.language).toBe("kanglish");
+    expect(details.journeyHistory).toHaveLength(1);
+    expect(details.journeyHistory?.[0].note).toBe("Confirmed slot");
+    expect(details.toolCalls).toHaveLength(1);
   });
 });
 

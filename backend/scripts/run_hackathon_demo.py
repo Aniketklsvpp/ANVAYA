@@ -54,12 +54,14 @@ RETURNING_BOOKING_REF = "ANV-2026-SEED01"
 
 VOICE_DEMO_SCOPES = [
     "calls:write",
+    "patients:lookup",
     "patients:verify",
     "patients:write",
     "appointments:write",
     "journeys:write",
     "safety:evaluate",
     "escalations:create",
+    "notifications:create",
 ]
 SUPERVISOR_DEMO_SCOPES = [
     "supervisor:read",

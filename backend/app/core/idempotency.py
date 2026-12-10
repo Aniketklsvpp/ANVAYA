@@ -1,8 +1,8 @@
 """Reusable tenant-scoped Idempotency-Key service."""
 
-from datetime import datetime, timedelta, timezone
 import hashlib
 import json
+from datetime import UTC, datetime, timedelta
 from typing import Any
 from uuid import UUID
 
@@ -69,7 +69,7 @@ class IdempotencyService:
             request_hash=request_hash,
             response_status=response_status,
             response_body=response_body,
-            expires_at=datetime.now(timezone.utc) + timedelta(hours=ttl_hours),
+            expires_at=datetime.now(UTC) + timedelta(hours=ttl_hours),
         )
         db.add(record)
         return record

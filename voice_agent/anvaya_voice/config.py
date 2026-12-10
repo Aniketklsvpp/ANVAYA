@@ -32,16 +32,36 @@ def _load_dotenv_if_present(env_path: Path | None = None) -> None:
             os.environ[key] = value
 
 
+def _environment_timeout(name: str, default: str) -> float:
+    try:
+        value = float(os.getenv(name, default))
+    except ValueError as exc:
+        raise ConfigurationError(f"{name} must be a number between 1 and 600.") from exc
+    if not 0 < value <= 600:
+        raise ConfigurationError(f"{name} must be a number between 1 and 600.")
+    return value
+
+
 @dataclass(frozen=True)
 class LiveKitConfig:
     url: str = ""
     api_key: str = ""
     api_secret: str = ""
     room_prefix: str = "anvaya-call-"
+    sip_trunk_id: str = ""
+    sip_dispatch_rule_id: str = ""
 
     @property
     def is_configured(self) -> bool:
         return bool(self.url and self.api_key and self.api_secret)
+
+    @property
+    def sip_ingress_configured(self) -> bool:
+        return bool(self.sip_trunk_id)
+
+    @property
+    def sip_dispatch_configured(self) -> bool:
+        return bool(self.sip_dispatch_rule_id)
 
     def require_configured(self) -> None:
         missing = [
@@ -78,9 +98,22 @@ class GeminiConfig:
 
 
 @dataclass(frozen=True)
+class LLMConfig:
+    provider: str = "auto"
+    local_base_url: str = "http://127.0.0.1:11434"
+    local_model: str = "qwen2.5:1.5b"
+    local_timeout_seconds: float = 45.0
+
+
+@dataclass(frozen=True)
 class SpeechConfig:
     stt_provider: str = "mock"
     tts_provider: str = "mock"
+    local_stt_model: str = "tiny"
+    local_stt_compute_type: str = "int8"
+    local_stt_timeout_seconds: float = 45.0
+    local_tts_language: str = "en"
+    local_tts_timeout_seconds: float = 45.0
     deepgram_api_key: str = ""
     cartesia_api_key: str = ""
     elevenlabs_api_key: str = ""
@@ -97,6 +130,7 @@ class BackendConfig:
     service_subject: str = "anvaya-voice-worker"
     hospital_id: str = ""
     branch_id: str = ""
+    fallback_did_number: str = ""
 
     @property
     def is_configured(self) -> bool:
@@ -126,10 +160,15 @@ class VoiceAgentConfig:
     backend: BackendConfig = field(default_factory=BackendConfig)
     livekit: LiveKitConfig = field(default_factory=LiveKitConfig)
     gemini: GeminiConfig = field(default_factory=GeminiConfig)
+    llm: LLMConfig = field(default_factory=LLMConfig)
     speech: SpeechConfig = field(default_factory=SpeechConfig)
+    fallback_did_number: str = ""
+    reception_transfer_destination: str = ""
+    emergency_transfer_destination: str = ""
+    transfer_enabled: bool = False
 
     @classmethod
-    def from_env(cls, env_path: Path | None = None) -> "VoiceAgentConfig":
+    def from_env(cls, env_path: Path | None = None) -> VoiceAgentConfig:
         """Build configuration from environment variables."""
         _load_dotenv_if_present(env_path)
         raw_mode = os.getenv("ANVAYA_MODE", "local_mock").strip().lower()
@@ -153,24 +192,63 @@ class VoiceAgentConfig:
                 service_subject=os.getenv("ANVAYA_SERVICE_SUBJECT", "anvaya-voice-worker").strip(),
                 hospital_id=os.getenv("ANVAYA_HOSPITAL_ID", "").strip(),
                 branch_id=os.getenv("ANVAYA_BRANCH_ID", "").strip(),
+                fallback_did_number=os.getenv("ANVAYA_FALLBACK_DID_NUMBER", "").strip(),
             ),
             livekit=LiveKitConfig(
                 url=os.getenv("LIVEKIT_URL", "").strip(),
                 api_key=os.getenv("LIVEKIT_API_KEY", "").strip(),
                 api_secret=os.getenv("LIVEKIT_API_SECRET", "").strip(),
                 room_prefix=os.getenv("LIVEKIT_ROOM_PREFIX", "anvaya-call-").strip(),
+                sip_trunk_id=os.getenv("LIVEKIT_SIP_TRUNK_ID", "").strip(),
+                sip_dispatch_rule_id=os.getenv(
+                    "LIVEKIT_SIP_DISPATCH_RULE_ID", ""
+                ).strip(),
             ),
             gemini=GeminiConfig(
                 api_key=os.getenv("GEMINI_API_KEY", "").strip(),
                 model=os.getenv("GEMINI_MODEL", "gemini-2.5-flash").strip(),
             ),
+            llm=LLMConfig(
+                provider=os.getenv("ANVAYA_LLM_PROVIDER", "auto").strip().lower(),
+                local_base_url=os.getenv(
+                    "ANVAYA_LOCAL_LLM_BASE_URL", "http://127.0.0.1:11434"
+                ).strip(),
+                local_model=os.getenv(
+                    "ANVAYA_LOCAL_LLM_MODEL", "qwen2.5:1.5b"
+                ).strip(),
+                local_timeout_seconds=_environment_timeout(
+                    "ANVAYA_LOCAL_LLM_TIMEOUT_SECONDS", "45"
+                ),
+            ),
             speech=SpeechConfig(
                 stt_provider=os.getenv("ANVAYA_STT_PROVIDER", "mock").strip().lower(),
                 tts_provider=os.getenv("ANVAYA_TTS_PROVIDER", "mock").strip().lower(),
+                local_stt_model=os.getenv("ANVAYA_LOCAL_STT_MODEL", "tiny").strip(),
+                local_stt_compute_type=os.getenv(
+                    "ANVAYA_LOCAL_STT_COMPUTE_TYPE", "int8"
+                ).strip(),
+                local_stt_timeout_seconds=_environment_timeout(
+                    "ANVAYA_LOCAL_STT_TIMEOUT_SECONDS", "45"
+                ),
+                local_tts_language=os.getenv(
+                    "ANVAYA_LOCAL_TTS_LANGUAGE", "en"
+                ).strip().lower(),
+                local_tts_timeout_seconds=_environment_timeout(
+                    "ANVAYA_LOCAL_TTS_TIMEOUT_SECONDS", "45"
+                ),
                 deepgram_api_key=os.getenv("DEEPGRAM_API_KEY", "").strip(),
                 cartesia_api_key=os.getenv("CARTESIA_API_KEY", "").strip(),
                 elevenlabs_api_key=os.getenv("ELEVENLABS_API_KEY", "").strip(),
                 google_credentials_path=os.getenv("GOOGLE_APPLICATION_CREDENTIALS", "").strip(),
             ),
+            fallback_did_number=os.getenv("ANVAYA_FALLBACK_DID_NUMBER", "").strip(),
+            reception_transfer_destination=os.getenv(
+                "ANVAYA_RECEPTION_TRANSFER_DESTINATION", ""
+            ).strip(),
+            emergency_transfer_destination=os.getenv(
+                "ANVAYA_EMERGENCY_TRANSFER_DESTINATION", ""
+            ).strip(),
+            transfer_enabled=os.getenv("ANVAYA_TELEPHONY_TRANSFER_ENABLED", "false").strip().lower()
+            in {"1", "true", "yes"},
         )
 

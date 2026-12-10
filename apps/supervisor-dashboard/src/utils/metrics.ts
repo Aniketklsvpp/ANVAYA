@@ -24,14 +24,15 @@ export function computeDashboardMetrics(
   calls: readonly CallSessionRecord[],
   escalations: readonly EscalationAlert[],
   isDemoData: boolean = true,
+  openEscalationsCount?: number,
 ): ComputedDashboardMetrics {
   const totalCalls = calls.length;
   const activeCalls = calls.filter((c) => c.callStatus === "active").length;
   const completedJourneys = calls.filter((c) => c.callStatus === "completed").length;
   const appointmentsBooked = calls.filter((c) => c.bookingCompleted).length;
-  const pendingEscalations = escalations.filter(
-    (e) => e.handoffStatus === "queued",
-  ).length;
+  const pendingEscalations =
+    openEscalationsCount ??
+    escalations.filter((e) => e.status === "OPEN" || e.status === "CLAIMED").length;
 
   const hasToolTelemetry = isDemoData || calls.some((c) => c.toolCalls.length > 0);
   const failedOperations = hasToolTelemetry

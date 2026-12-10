@@ -10,7 +10,28 @@
 - **OS:** Windows 10/11 (PowerShell)
 - **Python:** 3.12 (`py -3.12` on Windows)
 - **Node.js & npm:** Node 24+ (or 20+) for `apps/supervisor-dashboard`
-- **Docker:** Docker Desktop with Docker Compose v5+ (PostgreSQL `16.16` via [`docker-compose.yml`](../docker-compose.yml))
+- **PostgreSQL 16:** Use either the Windows PostgreSQL service or Docker Compose, not both on port `5432`.
+- **Docker:** Docker Desktop with Docker Compose v5+ is optional when using the Windows PostgreSQL service.
+
+### 1.1 PostgreSQL Instance Selection & Test-Database Safety
+
+The backend defaults to PostgreSQL at `127.0.0.1:5432`, database `anvaya`,
+role `anvaya_user`, using the `postgresql+asyncpg` driver. Select exactly one
+server for that port. This Windows setup has a running `postgresql-x64-16`
+service, so do not start the Compose PostgreSQL container while that service
+owns port `5432`.
+
+Read-only checks:
+
+```powershell
+Get-Service postgresql-x64-16
+Test-NetConnection 127.0.0.1 -Port 5432
+```
+
+Backend tests use per-test temporary SQLite databases when `TEST_DATABASE_URL`
+is unset. If overriding it, use only a dedicated disposable test database:
+the test fixtures drop and recreate its schema. Never set `TEST_DATABASE_URL`
+to `anvaya`.
 
 ---
 
@@ -36,8 +57,8 @@ cd C:\ANVAYA\voice_agent
 py -3.12 -m venv .venv
 .\.venv\Scripts\python.exe -m pip install --upgrade pip
 .\.venv\Scripts\python.exe -m pip install -e ".[dev]"
-# Optional when real LiveKit/Gemini/Deepgram/Cartesia keys are available:
-# .\.venv\Scripts\python.exe -m pip install -e ".[dev,livekit,gemini]"
+# Install LiveKit Agents 1.9.1 + local faster-whisper/pyttsx3 adapters + dev test tools:
+.\.venv\Scripts\python.exe -m pip install -e ".[livekit,local-voice,dev]"
 ```
 
 ### 2.3 Install Supervisor Dashboard Node Dependencies
@@ -63,22 +84,44 @@ C:\ANVAYA\backend\.venv\Scripts\python.exe -c "import secrets; print(secrets.tok
 3. **Dashboard `.env.local` (copy [`apps/supervisor-dashboard/.env.example`](../apps/supervisor-dashboard/.env.example) -> `C:\ANVAYA\apps\supervisor-dashboard\.env.local`):**
    - Set `VITE_ANVAYA_DASHBOARD_MODE=live`, `VITE_ANVAYA_API_BASE_URL=http://127.0.0.1:8000/api/v1`, `VITE_ANVAYA_HOSPITAL_ID=11111111-1111-1111-1111-111111111111`, and `VITE_ANVAYA_SUPERVISOR_JWT=<short-lived-local-supervisor-jwt>` (never put `JWT_SECRET_KEY` in `VITE_*`).
 
+### 2.5 Install the Local Browser Receptionist (Optional, Zero-Budget)
+
+The patient-facing application runs at `http://127.0.0.1:5173/patient` and uses local inference only. The supervisor dashboard remains at `/`. Enable `RECEPTIONIST_DEMO_OTP_ENABLED=true` only for local development; the demo inbox clearly states that no message was sent and the endpoint rejects this mode in production.
+
+```powershell
+cd C:\ANVAYA\backend
+.\.venv\Scripts\python.exe -m pip install -e ".[dev,local-speech]"
+
+# Install Ollama for Windows from https://ollama.com/download, then open a new PowerShell:
+ollama pull qwen2.5:1.5b
+ollama list
+```
+
+The Qwen 2.5 1.5B quantized model is about 1 GB on disk and typically needs about 2–3 GB RAM; the app can run it on CPU. `faster-whisper` uses the `tiny` model (about 75 MB, downloaded on first microphone use) with CPU/int8. The `local-speech` extra constrains PyAV to `<19` for compatibility with faster-whisper. TTS uses Windows SAPI and needs no model download. If a local provider is unavailable, use typed chat and deterministic classification; the browser reports STT/TTS errors without claiming audio worked. The separate `voice_agent --local-text` worker still uses mock audio/LLM behavior and is not the patient conversation demo.
+
 ---
 
 ## 3. Startup Procedure (Windows PowerShell)
 
-### Terminal 1 — PostgreSQL 16, Alembic Migrations, Seeding & FastAPI Backend
-Check that nothing else is bound to `5432` or `8000`, and start **only one** FastAPI instance:
+### Terminal 1 — PostgreSQL, Migration Review, Seeding & FastAPI Backend
+Check that nothing else is bound to `5432` or `8000`, and start **only one** FastAPI instance.
+Use the already-running Windows service, or use Docker only when port `5432`
+is free and the Windows service is not the selected database:
 ```powershell
 cd C:\ANVAYA
-docker compose up -d postgres
-docker compose ps postgres
+# Optional Docker PostgreSQL alternative; do not run alongside the Windows service:
+# docker compose up -d postgres
+# docker compose ps postgres
 
 cd C:\ANVAYA\backend
-.\.venv\Scripts\python.exe -m alembic upgrade head
 .\.venv\Scripts\python.exe -m alembic current
+.\.venv\Scripts\python.exe -m alembic heads
 
-# Safe idempotent baseline seed (preserves existing data):
+# Apply migrations only after confirming the target database, taking a backup,
+# and receiving approval for that environment:
+# .\.venv\Scripts\python.exe -m alembic upgrade head
+
+# Seed only an approved disposable/demo database:
 .\.venv\Scripts\python.exe -m app.seed
 
 # Start single localhost-bound FastAPI server:
@@ -101,6 +144,8 @@ Paste only the generated `supervisor` bearer token into `VITE_ANVAYA_SUPERVISOR_
 cd C:\ANVAYA\apps\supervisor-dashboard
 npm run dev -- --host 127.0.0.1 --port 5173
 ```
+
+The patient receptionist is served by the same dashboard at `http://127.0.0.1:5173/patient`.
 
 ### Terminal 3 — Voice Agent Mock / Local Text Startup
 ```powershell
@@ -145,9 +190,44 @@ Invoke-WebRequest -Uri http://127.0.0.1:5173/ -UseBasicParsing
 
 ## 7. Clean Shutdown Procedure (Preserving Database Data)
 1. Stop Terminal 3 (`voice_agent`), Terminal 2 (`npm run dev`), and Terminal 1 (`uvicorn`) cleanly (`Ctrl+C`).
-2. Stop PostgreSQL **without** removing volumes:
+2. If Docker Compose PostgreSQL was selected, stop it **without** removing volumes:
 ```powershell
 cd C:\ANVAYA
 docker compose stop postgres
 ```
 > **NEVER** run `docker compose down -v` unless you intentionally want to wipe `anvaya_pgdata`.
+
+## 8. PostgreSQL Backup & Recovery
+
+Take and verify a custom-format backup before any approved migration or
+maintenance. These commands are operational guidance only; no backup or restore
+is run by this guide.
+
+```powershell
+$backupDirectory = Join-Path $env:USERPROFILE "ANVAYA-backups"
+New-Item -ItemType Directory -Force -Path $backupDirectory | Out-Null
+$backupFile = Join-Path $backupDirectory ("anvaya-{0}.dump" -f (Get-Date -Format "yyyyMMdd-HHmmss"))
+pg_dump --host 127.0.0.1 --port 5432 --username anvaya_user --format custom --file $backupFile anvaya
+if ($LASTEXITCODE -ne 0) { throw "pg_dump failed; do not proceed with a migration." }
+pg_restore --list $backupFile | Out-Null
+if ($LASTEXITCODE -ne 0) { throw "Backup archive verification failed." }
+```
+
+`pg_dump` prompts for authentication; do not put a password in the command
+line. A successful archive listing checks that the dump is readable, but does
+not replace a restore rehearsal. Rehearse restoration only into a separately
+approved, empty recovery database. Never use `pg_restore --clean` or restore
+over `anvaya` as part of a rehearsal. Keep backups encrypted and access
+restricted under the hospital's retention policy.
+
+After an authorized operator provisions an empty recovery database, a restore
+can be rehearsed without overwriting the source:
+
+```powershell
+pg_restore --host 127.0.0.1 --port 5432 --username anvaya_user --dbname anvaya_recovery_test --no-owner $backupFile
+if ($LASTEXITCODE -ne 0) { throw "Recovery rehearsal failed; preserve the source database and backup." }
+```
+
+Use this only when `anvaya_recovery_test` is an empty, isolated target and the
+operator has authority to restore into it. Never create or restore a recovery
+target as part of routine startup.

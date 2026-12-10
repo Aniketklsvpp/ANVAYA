@@ -9,7 +9,7 @@ from anvaya_voice.conversation import (
     PendingAction,
 )
 from anvaya_voice.language import LanguageMode, detect_language
-from anvaya_voice.providers.base import LLMMessage, LLMProvider, LLMResponse
+from anvaya_voice.providers.base import LLMProvider, LLMResponse
 from anvaya_voice.providers.llm import MockLLMProvider
 
 
@@ -97,4 +97,128 @@ def test_topic_change_and_clarification() -> None:
 
     r3 = asyncio.run(mgr.handle_user_utterance("Actually, I want to cancel my slot instead"))
     assert r3.topic == ConversationTopic.APPOINTMENT_CANCEL
+
+
+def test_language_detection_kannada_kanglish_and_midcall_switch() -> None:
+    kn = detect_language("ನನಗೆ ನಾಳೆ ಅಪಾಯಿಂಟ್‌ಮೆಂಟ್ ಬೇಕು")
+    assert kn.mode == LanguageMode.KANNADA
+    assert kn.has_kannada is True
+    assert kn.is_code_switched is False
+
+    kanglish = detect_language("Nange cardiology doctor appointment beku naale.")
+    assert kanglish.mode == LanguageMode.KANGLISH
+    assert kanglish.is_code_switched is True
+
+    # Short English acknowledgment inside active Kannada session must preserve Kannada/Kanglish
+    follow_up = detect_language("Cardiology", previous_mode=LanguageMode.KANNADA)
+    assert follow_up.mode == LanguageMode.KANNADA
+
+    explicit_kn = detect_language("Please speak in Kannada", previous_mode=LanguageMode.ENGLISH)
+    assert explicit_kn.mode == LanguageMode.KANNADA
+
+
+def test_ambiguous_words_keep_active_language_and_explicit_variant_switches() -> None:
+    assert detect_language("ji").mode == LanguageMode.ENGLISH
+    assert detect_language("ji", previous_mode=LanguageMode.KANNADA).mode == LanguageMode.KANNADA
+    assert detect_language("Please speak in Hinglish").mode == LanguageMode.HINGLISH
+    assert detect_language("Switch to Kanglish").mode == LanguageMode.KANGLISH
+
+
+def test_low_confidence_transcription_cannot_confirm_and_keeps_saved_preference() -> None:
+    ctx = ConversationContext(
+        session_id="s-low-confidence",
+        language=LanguageMode.HINDI,
+        preferred_language=LanguageMode.HINDI,
+    )
+    manager = ConversationManager(llm=MockLLMProvider(), context=ctx)
+    action = PendingAction(
+        action_type="book_appointment",
+        summary="Cardiology tomorrow",
+        payload={"slot_id": "synthetic-slot"},
+    )
+    manager.set_pending_action(action)
+
+    result = asyncio.run(manager.handle_user_utterance("yes", low_confidence=True))
+
+    assert result.confirmed_action is None
+    assert ctx.pending_action is action
+    assert ctx.language is LanguageMode.HINDI
+    assert ctx.preferred_language is LanguageMode.HINDI
+    assert all(message.content != "yes" for message in ctx.history)
+
+
+def test_explicit_language_change_does_not_replace_preferred_language() -> None:
+    ctx = ConversationContext(
+        session_id="s-preference-switch",
+        language=LanguageMode.HINDI,
+        preferred_language=LanguageMode.HINDI,
+    )
+    manager = ConversationManager(llm=MockLLMProvider(), context=ctx)
+
+    asyncio.run(manager.handle_user_utterance("Please speak in English"))
+
+    assert ctx.language is LanguageMode.ENGLISH
+    assert ctx.preferred_language is LanguageMode.HINDI
+
+
+def test_kannada_kanglish_offline_safety_and_localized_responses() -> None:
+    kn_ctx = ConversationContext(session_id="s-kn-safe", language=LanguageMode.KANNADA)
+    kn_mgr = ConversationManager(llm=MockLLMProvider(), context=kn_ctx, backend=None)
+
+    assert "ಸ್ವಾಗತ" in kn_mgr.get_greeting()
+
+    # Empty audio clarification in Kannada must stay Kannada (not English fallback)
+    clarify = asyncio.run(kn_mgr.handle_user_utterance(" "))
+    assert clarify.topic == ConversationTopic.CLARIFICATION
+    assert "ಕ್ಷಮಿಸಿ" in clarify.reply_text
+
+    # Unverified record request in Kannada
+    verify = asyncio.run(kn_mgr.handle_user_utterance("ನನ್ನ ರಿಪೋರ್ಟ್ ಬೇಕು"))
+    assert verify.topic == ConversationTopic.VERIFICATION_REQUIRED
+    assert "ಪರಿಶೀಲಿಸಬೇಕಾಗಿದೆ" in verify.reply_text
+
+    # Pending action cancel & confirm in Kanglish
+    kang_ctx = ConversationContext(session_id="s-kang-action", language=LanguageMode.KANGLISH)
+    kang_mgr = ConversationManager(llm=MockLLMProvider(), context=kang_ctx, backend=None)
+    assert "swagata" in kang_mgr.get_greeting().lower()
+    action = PendingAction(action_type="book_appointment", summary="Cardiology slot", payload={})
+    kang_mgr.set_pending_action(action)
+    cancel_res = asyncio.run(kang_mgr.handle_user_utterance("beda cancel"))
+    assert "munde togondu hogilla" in cancel_res.reply_text
+    kang_mgr.set_pending_action(action)
+    ok_res = asyncio.run(kang_mgr.handle_user_utterance("houdu maadi"))
+    assert ok_res.confirmed_action == action
+    assert "confirmation" in ok_res.reply_text.lower()
+
+    # Offline critical emergency detection in Kannada & Kanglish with backend=None
+    kn_emerg = asyncio.run(
+        kn_mgr.handle_user_utterance("ನನಗೆ ಎದೆ ನೋವು ಇದೆ, ಉಸಿರಾಡಲು ಕಷ್ಟ ಆಗುತ್ತಿದೆ")
+    )
+    assert kn_emerg.escalate_to_human is True
+    assert kn_emerg.medical_safety_triggered is True
+    assert kn_emerg.topic == ConversationTopic.MEDICAL_SAFETY_DEFLECTION
+    assert "ವೈದ್ಯಕೀಯ" in kn_emerg.reply_text
+
+    kang_emerg = asyncio.run(
+        ConversationManager(
+            llm=MockLLMProvider(),
+            context=ConversationContext(session_id="s-kang-emg"),
+            backend=None,
+        ).handle_user_utterance("Nange usiradoke aagtilla mattu ede novu ide")
+    )
+    assert kang_emerg.escalate_to_human is True
+    assert kang_emerg.medical_safety_triggered is True
+    assert "medical" in kang_emerg.reply_text.lower()
+
+    # Human request in Kannada & Kanglish
+    kn_human = asyncio.run(
+        ConversationManager(
+            llm=MockLLMProvider(),
+            context=ConversationContext(session_id="s-kn-human", language=LanguageMode.KANNADA),
+            backend=None,
+        ).handle_user_utterance("ಸಿಬ್ಬಂದಿ ಜೊತೆ ಮಾತನಾಡಬೇಕು")
+    )
+    assert kn_human.escalate_to_human is True
+    assert kn_human.topic == ConversationTopic.HUMAN_ESCALATION
+    assert "ರಿಸೆಪ್ಷನ್" in kn_human.reply_text
 

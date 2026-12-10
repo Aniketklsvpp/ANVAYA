@@ -162,7 +162,7 @@ async def stream_dashboard_events(
                     break
                 try:
                     ev = await asyncio.wait_for(queue.get(), timeout=heartbeat_interval)
-                except asyncio.TimeoutError:
+                except TimeoutError:
                     yield ": heartbeat\n\n"
                     continue
 

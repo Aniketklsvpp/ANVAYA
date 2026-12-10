@@ -19,6 +19,7 @@ from app.core.security import ServicePrincipal
 from app.database.session import get_db_session
 from app.patients import service as patient_service
 from app.schemas.patients import (
+    CommunicationPreferencesResponse,
     PatientLookupRequest,
     PatientLookupResponse,
     PatientProfile,
@@ -26,6 +27,7 @@ from app.schemas.patients import (
     RegisterPatientResponse,
     StartVerificationRequest,
     StartVerificationResponse,
+    UpdateCommunicationPreferencesRequest,
     VerifyChallengeRequest,
     VerifyChallengeResponse,
 )
@@ -33,7 +35,11 @@ from app.schemas.patients import (
 router = APIRouter(prefix="/patients", tags=["Patients"])
 
 
-@router.post("/lookup", response_model=PatientLookupResponse)
+@router.post(
+    "/lookup",
+    response_model=PatientLookupResponse,
+    dependencies=[Depends(require_scopes("patients:lookup"))],
+)
 async def lookup_patient_candidate(
     payload: PatientLookupRequest,
     tenant: TenantContext = Depends(get_tenant_context),
@@ -137,3 +143,37 @@ async def register_patient(
         actor_id=principal.subject,
     )
     return JSONResponse(status_code=status_code, content=body)
+
+
+@router.get("/{patient_id}/communication-preferences", response_model=CommunicationPreferencesResponse)
+async def get_communication_preferences(
+    patient_id: UUID,
+    tenant: TenantContext = Depends(get_tenant_context),
+    verified_ctx: VerifiedPatientContext = Depends(get_required_verified_patient),
+    db: AsyncSession = Depends(get_db_session),
+) -> CommunicationPreferencesResponse:
+    return await patient_service.get_communication_preferences(
+        db,
+        hospital_id=tenant.hospital_id,
+        patient_id=patient_id,
+        verified_ctx=verified_ctx,
+    )
+
+
+@router.patch("/{patient_id}/communication-preferences", response_model=CommunicationPreferencesResponse)
+async def update_communication_preferences(
+    patient_id: UUID,
+    payload: UpdateCommunicationPreferencesRequest,
+    tenant: TenantContext = Depends(get_tenant_context),
+    verified_ctx: VerifiedPatientContext = Depends(get_required_verified_patient),
+    principal: ServicePrincipal = Depends(get_service_principal),
+    db: AsyncSession = Depends(get_db_session),
+) -> CommunicationPreferencesResponse:
+    return await patient_service.update_communication_preferences(
+        db,
+        hospital_id=tenant.hospital_id,
+        patient_id=patient_id,
+        payload=payload,
+        verified_ctx=verified_ctx,
+        actor_id=principal.subject,
+    )

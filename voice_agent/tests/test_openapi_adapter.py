@@ -1,9 +1,9 @@
 """Tests for OpenAPIBackendAdapter, service JWT auth, and live/mock mode switching."""
 
 import asyncio
+
 import jwt
 import pytest
-
 from anvaya_voice.agent import build_backend_client
 from anvaya_voice.backend.auth import mint_service_jwt
 from anvaya_voice.backend.mock_client import MockBackendClient
@@ -71,4 +71,79 @@ def test_openapi_adapter_blocks_phi_mutation_without_verification_token() -> Non
                 },
             )
         )
+
+
+def test_verified_profile_language_is_returned_without_exposing_profile_fields(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from types import SimpleNamespace
+    from uuid import UUID
+
+    from anvaya_voice.backend import openapi_adapter as adapter_module
+
+    patient_id = UUID("77777777-7777-7777-7777-777777777777")
+    call_id = UUID("3fa85f64-5717-4562-b3fc-2c963f66afa6")
+    profile_request: dict[str, object] = {}
+
+    async def verify_request(**kwargs):
+        return SimpleNamespace(
+            status_code=200,
+            parsed=SimpleNamespace(
+                verified=True,
+                patient_id=patient_id,
+                journey_id=UUID("44444444-4444-4444-4444-444444444444"),
+                verification_token="test-verification-token",
+                journey_state=SimpleNamespace(value="IDENTIFICATION_REQUIRED"),
+                resumed_existing_journey=False,
+            ),
+        )
+
+    async def profile_request_fn(**kwargs):
+        profile_request.update(kwargs)
+        return SimpleNamespace(
+            status_code=200,
+            parsed=SimpleNamespace(
+                preferred_language="kn",
+                full_name="Synthetic Patient",
+                phone_number="+910000000000",
+            ),
+        )
+
+    monkeypatch.setattr(
+        adapter_module.verify_patient_challenge,
+        "asyncio_detailed",
+        verify_request,
+    )
+    monkeypatch.setattr(
+        adapter_module.get_verified_patient,
+        "asyncio_detailed",
+        profile_request_fn,
+    )
+    adapter = OpenAPIBackendAdapter(
+        BackendConfig(
+            mode="live",
+            base_url="http://127.0.0.1:8000/api/v1",
+            service_jwt_secret="test-only-ephemeral-secret-at-least-32-bytes",
+            hospital_id="11111111-1111-1111-1111-111111111111",
+        )
+    )
+    adapter.call_id = call_id
+
+    result = asyncio.run(
+        adapter.verify_patient(
+            verification_id="55555555-5555-5555-5555-555555555555",
+            otp_code="123456",
+        )
+    )
+
+    assert result.accepted is True
+    assert result.details["preferred_language"] == "kn"
+    assert set(result.details) == {
+        "patient_id",
+        "journey_id",
+        "resumed_existing_journey",
+        "preferred_language",
+    }
+    assert profile_request["x_verification_token"] == "test-verification-token"
+    assert profile_request["x_hospital_id"] == "11111111-1111-1111-1111-111111111111"
 

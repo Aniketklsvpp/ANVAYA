@@ -43,7 +43,7 @@ async def _run_local_text_loop(config: VoiceAgentConfig) -> int:
             f"ANVAYA [{result.language.value} | {result.topic.value}]: {spoken}"
         )
         if result.escalate_to_human:
-            print("[system] Session escalated to human staff.")
+            print("[system] Escalation was triggered; this session is not connected to human staff.")
 
     await session.close()
     return 0
@@ -59,7 +59,10 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--livekit",
         action="store_true",
-        help="Run the LiveKit Agents worker (requires LIVEKIT_* and GEMINI_API_KEY).",
+        help=(
+            "Run the LiveKit Agents worker (requires LIVEKIT_* and explicitly "
+            "configured non-mock providers)."
+        ),
     )
     args = parser.parse_args(argv)
     config = VoiceAgentConfig.from_env()
@@ -72,7 +75,11 @@ def main(argv: list[str] | None = None) -> int:
             print(f"Configuration error: {exc}", file=sys.stderr)
             return 2
 
-    return asyncio.run(_run_local_text_loop(config))
+    try:
+        return asyncio.run(_run_local_text_loop(config))
+    except ConfigurationError as exc:
+        print(f"Configuration error: {exc}", file=sys.stderr)
+        return 2
 
 
 if __name__ == "__main__":

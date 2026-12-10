@@ -6,7 +6,6 @@ from uuid import UUID
 
 import httpx2
 import pytest
-
 from anvaya_voice.agent import create_local_session
 from anvaya_voice.backend.openapi_adapter import OpenAPIBackendAdapter
 from anvaya_voice.config import BackendConfig, ConfigurationError, VoiceAgentConfig
@@ -225,6 +224,19 @@ def test_duplicate_booking_disconnect_expiry_and_reconnection_fresh_verification
                     "expires_at": "2026-12-01T09:40:00Z",
                 }).encode("utf-8"),
             )
+        if request.method == "GET" and path.endswith(f"/patients/{PATIENT_ID}"):
+            return httpx2.Response(
+                200,
+                headers={"Content-Type": "application/json"},
+                content=json.dumps({
+                    "patient_id": PATIENT_ID,
+                    "hospital_id": HOSPITAL_ID,
+                    "mrn": "SYNTHETIC-MRN-1002",
+                    "full_name": "Synthetic Patient",
+                    "phone_number": "+910000000002",
+                    "preferred_language": "en",
+                }).encode("utf-8"),
+            )
         return httpx2.Response(404, json={})
 
     adapter = OpenAPIBackendAdapter(
@@ -299,3 +311,38 @@ def test_stt_and_tts_failures_and_barge_in_recovery() -> None:
     r2, _ = asyncio.run(session.process_text_turn(""))
     assert r2.escalate_to_human is True
     assert session.state == SessionState.ESCALATED
+
+
+def test_kannada_kanglish_emergency_escalates_when_backend_raises_outage() -> None:
+    class FailingSafetyBackend:
+        async def start_call(self, external_call_sid: str, dialed_number: str):
+            raise RuntimeError("unreachable")
+
+        async def end_call(self, call_id: str, reason: str) -> None:
+            return None
+
+        async def evaluate_safety(self, session_id: str, text: str):
+            raise RuntimeError("Safety endpoint timeout")
+
+        async def submit_handoff(self, summary):
+            raise RuntimeError("unreachable")
+
+    mgr = ConversationManager(
+        llm=FailingLLM(),
+        context=ConversationContext(session_id="outage-kn-1"),
+        backend=FailingSafetyBackend(),  # type: ignore[arg-type]
+    )
+    res_kn = asyncio.run(mgr.handle_user_utterance("ನನಗೆ ಎದೆ ನೋವು ಇದೆ, ಉಸಿರಾಡಲು ಕಷ್ಟ ಆಗುತ್ತಿದೆ"))
+    assert res_kn.escalate_to_human is True
+    assert res_kn.medical_safety_triggered is True
+    assert res_kn.journey_state == JourneyState.ESCALATION
+
+    res_kang = asyncio.run(
+        ConversationManager(
+            llm=FailingLLM(),
+            context=ConversationContext(session_id="outage-kang-1"),
+            backend=FailingSafetyBackend(),  # type: ignore[arg-type]
+        ).handle_user_utterance("usiradoke aagtilla")
+    )
+    assert res_kang.escalate_to_human is True
+    assert res_kang.medical_safety_triggered is True
