@@ -163,9 +163,9 @@ export function KnowledgePanel({ api, onNotify }: KnowledgePanelProps) {
           <p className="panel-subtitle">
             Uploaded content starts as <strong>PENDING_APPROVAL</strong> and cannot be retrieved until approved.
           </p>
-          <form onSubmit={(e) => void handleIngest(e)} style={{ display: "grid", gap: 10 }}>
-            <label>
-              <span>Document Title</span>
+          <form onSubmit={(e) => void handleIngest(e)} className="kb-form">
+            <label className="kb-field">
+              <span className="kb-field-label">Document Title</span>
               <input
                 type="text"
                 required
@@ -175,9 +175,9 @@ export function KnowledgePanel({ api, onNotify }: KnowledgePanelProps) {
                 placeholder="e.g. MRI Metal & Pacemaker Safety Prep"
               />
             </label>
-            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
-              <label>
-                <span>Category</span>
+            <div className="kb-field-grid">
+              <label className="kb-field">
+                <span className="kb-field-label">Category</span>
                 <select
                   value={category}
                   onChange={(e) => setCategory(e.target.value as KnowledgeCategory)}
@@ -189,8 +189,8 @@ export function KnowledgePanel({ api, onNotify }: KnowledgePanelProps) {
                   ))}
                 </select>
               </label>
-              <label>
-                <span>Language</span>
+              <label className="kb-field">
+                <span className="kb-field-label">Language</span>
                 <select value={language} onChange={(e) => setLanguage(e.target.value)}>
                   <option value="en">English (en)</option>
                   <option value="hi">Hindi (hi)</option>
@@ -198,9 +198,10 @@ export function KnowledgePanel({ api, onNotify }: KnowledgePanelProps) {
                 </select>
               </label>
             </div>
-            <label>
-              <span>Policy Text (.md / .txt)</span>
+            <label className="kb-field">
+              <span className="kb-field-label">Policy Text (.md / .txt)</span>
               <textarea
+                className="kb-textarea"
                 rows={4}
                 required
                 value={content}
@@ -208,9 +209,11 @@ export function KnowledgePanel({ api, onNotify }: KnowledgePanelProps) {
                 placeholder="# Section Heading&#10;Enter hospital-verified policy rules..."
               />
             </label>
-            <button type="submit" className="btn btn-primary" disabled={submitting}>
-              {submitting ? "Ingesting & Chunking..." : "Ingest for Supervisor Review"}
-            </button>
+            <div className="kb-form-actions">
+              <button type="submit" className="btn btn-coral" disabled={submitting}>
+                {submitting ? "Ingesting & Chunking..." : "Ingest for Supervisor Review"}
+              </button>
+            </div>
           </form>
         </section>
 
@@ -219,15 +222,14 @@ export function KnowledgePanel({ api, onNotify }: KnowledgePanelProps) {
           <p className="panel-subtitle">
             Queries strictly approved, tenant-scoped documents using hybrid keyword + vector retrieval.
           </p>
-          <form onSubmit={(e) => void handleQueryTest(e)} style={{ display: "flex", gap: 8, marginBottom: 12 }}>
+          <form onSubmit={(e) => void handleQueryTest(e)} className="kb-query-form">
             <input
               type="text"
               value={queryText}
               onChange={(e) => setQueryText(e.target.value)}
               placeholder="Ask e.g. ICU visiting hours or cashless insurance..."
-              style={{ flex: 1 }}
             />
-            <button type="submit" className="btn btn-primary" disabled={queryLoading}>
+            <button type="submit" className="btn btn-coral" disabled={queryLoading}>
               {queryLoading ? "Searching..." : "Test Query"}
             </button>
           </form>

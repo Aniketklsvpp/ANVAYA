@@ -3,7 +3,6 @@ import {
   IconAlertTriangle,
   IconCheckCircle,
   IconInfo,
-  IconShieldCheck,
   IconX,
 } from "./Icons";
 
@@ -11,7 +10,7 @@ export type StatusTone = "ok" | "warn" | "danger" | "info" | "neutral";
 
 interface AppHeaderProps {
   title?: string;
-  subtitle: string;
+  subtitle?: string;
   navLinkHref?: string;
   navLinkLabel?: string;
   rightSlot?: ReactNode;
@@ -19,7 +18,6 @@ interface AppHeaderProps {
 
 export function AppHeader({
   title = "ANVAYA",
-  subtitle,
   navLinkHref,
   navLinkLabel,
   rightSlot,
@@ -27,12 +25,16 @@ export function AppHeader({
   return (
     <header className="topbar">
       <div className="brand">
-        <div className="brand-mark" aria-hidden="true">
-          <IconShieldCheck size={18} />
-        </div>
         <div className="brand-text">
-          <h1>{title}</h1>
-          <span>{subtitle}</span>
+          <h1>
+            {title.toUpperCase() === "ANVAYA" ? (
+              <>
+                ANVA<span className="brand-wordmark-coral">YA</span>
+              </>
+            ) : (
+              title
+            )}
+          </h1>
         </div>
       </div>
       <div className="topbar-meta">

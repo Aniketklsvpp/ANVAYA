@@ -1,4 +1,4 @@
-import { FormEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { FormEvent, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { RealtimeEventClient, SupervisorApiClient } from "./api/client";
 import {
   applyCallContractEvent,
@@ -156,6 +156,94 @@ export function App() {
   >(new Map());
   const pendingEscalationActionsRef = useRef(new Map<string, EscalationAction>());
   const [selectedCallRef, setSelectedCallRef] = useState<string | null>(null);
+  const [openNavMenu, setOpenNavMenu] = useState<"operations" | "system" | null>(null);
+  const navRef = useRef<HTMLElement | null>(null);
+  const navItemRefs = useRef<
+    Record<"operations" | "knowledge" | "system" | "analytics", HTMLButtonElement | null>
+  >({
+    operations: null,
+    knowledge: null,
+    system: null,
+    analytics: null,
+  });
+  const [pillStyle, setPillStyle] = useState({
+    left: 0,
+    top: 0,
+    width: 0,
+    height: 0,
+    ready: false,
+    animate: false,
+  });
+  const hasMeasuredPillRef = useRef(false);
+
+  const activeNavGroup: "operations" | "knowledge" | "system" | "analytics" =
+    tab === "operations" || tab === "escalations" || tab === "appointments"
+      ? "operations"
+      : tab === "knowledge"
+        ? "knowledge"
+        : tab === "integrations" || tab === "audit"
+          ? "system"
+          : "analytics";
+
+  const updateNavPill = useCallback((shouldAnimate: boolean) => {
+    const navEl = navRef.current;
+    const activeEl = navItemRefs.current[activeNavGroup];
+    if (!navEl || !activeEl) return;
+    const navRect = navEl.getBoundingClientRect();
+    const activeRect = activeEl.getBoundingClientRect();
+    setPillStyle({
+      left: activeRect.left - navRect.left - navEl.clientLeft,
+      top: activeRect.top - navRect.top - navEl.clientTop,
+      width: activeRect.width,
+      height: activeRect.height,
+      ready: true,
+      animate: shouldAnimate,
+    });
+  }, [activeNavGroup]);
+
+  useLayoutEffect(() => {
+    const isFirstPaint = !hasMeasuredPillRef.current;
+    updateNavPill(!isFirstPaint);
+    if (isFirstPaint && navItemRefs.current[activeNavGroup]) {
+      hasMeasuredPillRef.current = true;
+    }
+  }, [updateNavPill, activeNavGroup, loading, escalations, openEscalationsCount]);
+
+  useEffect(() => {
+    const navEl = navRef.current;
+    if (!navEl) return;
+    const onResize = () => updateNavPill(false);
+    window.addEventListener("resize", onResize);
+    let observer: ResizeObserver | undefined;
+    if (typeof ResizeObserver !== "undefined") {
+      observer = new ResizeObserver(onResize);
+      observer.observe(navEl);
+    }
+    return () => {
+      window.removeEventListener("resize", onResize);
+      observer?.disconnect();
+    };
+  }, [updateNavPill]);
+
+  useEffect(() => {
+    if (!openNavMenu) return;
+    const handlePointerDown = (event: PointerEvent) => {
+      if (navRef.current && !navRef.current.contains(event.target as Node)) {
+        setOpenNavMenu(null);
+      }
+    };
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        setOpenNavMenu(null);
+      }
+    };
+    document.addEventListener("pointerdown", handlePointerDown);
+    document.addEventListener("keydown", handleKeyDown);
+    return () => {
+      document.removeEventListener("pointerdown", handlePointerDown);
+      document.removeEventListener("keydown", handleKeyDown);
+    };
+  }, [openNavMenu]);
 
   const pushToast = useCallback((tone: ToastMessage["tone"], message: string) => {
     const id = `toast-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
@@ -615,82 +703,194 @@ export function App() {
         }
       />
 
-      {isDemoData && (
-        <div className="demo-banner" role="status">
-          DEMO DATA MODE: Displaying explicit mock records via MockSupervisorAdapter.
-          Set VITE_ANVAYA_DASHBOARD_MODE=live when the FastAPI backend is running.
-        </div>
-      )}
-
       <div className="nav-bar">
-        <nav className="nav-tabs" aria-label="Dashboard Sections">
+        <nav ref={navRef} className="nav-tabs" aria-label="Dashboard Sections">
+          <span
+            className="nav-active-pill"
+            aria-hidden="true"
+            style={{
+              transform: `translate3d(${pillStyle.left}px, ${pillStyle.top}px, 0)`,
+              width: `${pillStyle.width}px`,
+              height: `${pillStyle.height}px`,
+              opacity: pillStyle.ready ? 1 : 0,
+              transition: pillStyle.animate ? undefined : "none",
+            }}
+          />
+          <div className={`nav-dropdown ${openNavMenu === "operations" ? "open" : ""}`}>
+            <button
+              ref={(el) => {
+                navItemRefs.current.operations = el;
+              }}
+              type="button"
+              className={`nav-tab nav-dropdown-trigger ${
+                activeNavGroup === "operations" ? "active" : ""
+              }`}
+              aria-haspopup="menu"
+              aria-expanded={openNavMenu === "operations"}
+              onClick={() =>
+                setOpenNavMenu((prev) => (prev === "operations" ? null : "operations"))
+              }
+            >
+              <span>Operations</span>
+              {metrics.pendingEscalations > 0 && (
+                <span className="nav-count-pill">{metrics.pendingEscalations}</span>
+              )}
+              <svg
+                className="nav-chevron"
+                width="12"
+                height="12"
+                viewBox="0 0 12 12"
+                fill="none"
+                aria-hidden="true"
+              >
+                <path
+                  d="M3 4.5L6 7.5L9 4.5"
+                  stroke="currentColor"
+                  strokeWidth="1.5"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                />
+              </svg>
+            </button>
+            <div className="nav-dropdown-menu" role="menu" aria-label="Operations">
+              <button
+                type="button"
+                role="menuitem"
+                className={`nav-dropdown-item ${tab === "operations" ? "active" : ""}`}
+                aria-current={tab === "operations" ? "page" : undefined}
+                onClick={() => {
+                  setTab("operations");
+                  setOpenNavMenu(null);
+                }}
+              >
+                <span>Live Operations</span>
+              </button>
+              <button
+                type="button"
+                role="menuitem"
+                className={`nav-dropdown-item ${tab === "escalations" ? "active" : ""}`}
+                aria-current={tab === "escalations" ? "page" : undefined}
+                onClick={() => {
+                  setTab("escalations");
+                  setOpenNavMenu(null);
+                }}
+              >
+                <span>Escalation Centre ({metrics.pendingEscalations})</span>
+              </button>
+              <button
+                type="button"
+                role="menuitem"
+                className={`nav-dropdown-item ${tab === "appointments" ? "active" : ""}`}
+                aria-current={tab === "appointments" ? "page" : undefined}
+                onClick={() => {
+                  setTab("appointments");
+                  setOpenNavMenu(null);
+                }}
+              >
+                <span>Appointments</span>
+              </button>
+            </div>
+          </div>
+
           <button
+            ref={(el) => {
+              navItemRefs.current.knowledge = el;
+            }}
             type="button"
-            className={`nav-tab ${tab === "operations" ? "active" : ""}`}
-            aria-current={tab === "operations" ? "page" : undefined}
-            onClick={() => setTab("operations")}
-          >
-            Live Operations
-          </button>
-          <button
-            type="button"
-            className={`nav-tab ${tab === "escalations" ? "active" : ""}`}
-            aria-current={tab === "escalations" ? "page" : undefined}
-            onClick={() => setTab("escalations")}
-          >
-            Escalation Centre ({metrics.pendingEscalations})
-          </button>
-          <button
-            type="button"
-            className={`nav-tab ${tab === "appointments" ? "active" : ""}`}
-            aria-current={tab === "appointments" ? "page" : undefined}
-            onClick={() => setTab("appointments")}
-          >
-            Appointments
-          </button>
-          <button
-            type="button"
-            className={`nav-tab ${tab === "knowledge" ? "active" : ""}`}
+            className={`nav-tab ${activeNavGroup === "knowledge" ? "active" : ""}`}
             aria-current={tab === "knowledge" ? "page" : undefined}
-            onClick={() => setTab("knowledge")}
+            onClick={() => {
+              setTab("knowledge");
+              setOpenNavMenu(null);
+            }}
           >
             Knowledge Base
           </button>
+
+          <div className={`nav-dropdown ${openNavMenu === "system" ? "open" : ""}`}>
+            <button
+              ref={(el) => {
+                navItemRefs.current.system = el;
+              }}
+              type="button"
+              className={`nav-tab nav-dropdown-trigger ${
+                activeNavGroup === "system" ? "active" : ""
+              }`}
+              aria-haspopup="menu"
+              aria-expanded={openNavMenu === "system"}
+              onClick={() => setOpenNavMenu((prev) => (prev === "system" ? null : "system"))}
+            >
+              <span>System</span>
+              <svg
+                className="nav-chevron"
+                width="12"
+                height="12"
+                viewBox="0 0 12 12"
+                fill="none"
+                aria-hidden="true"
+              >
+                <path
+                  d="M3 4.5L6 7.5L9 4.5"
+                  stroke="currentColor"
+                  strokeWidth="1.5"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                />
+              </svg>
+            </button>
+            <div className="nav-dropdown-menu" role="menu" aria-label="System">
+              <button
+                type="button"
+                role="menuitem"
+                className={`nav-dropdown-item ${tab === "integrations" ? "active" : ""}`}
+                aria-current={tab === "integrations" ? "page" : undefined}
+                onClick={() => {
+                  setTab("integrations");
+                  setOpenNavMenu(null);
+                }}
+              >
+                <span>Integrations &amp; Comms</span>
+              </button>
+              <button
+                type="button"
+                role="menuitem"
+                className={`nav-dropdown-item ${tab === "audit" ? "active" : ""}`}
+                aria-current={tab === "audit" ? "page" : undefined}
+                onClick={() => {
+                  setTab("audit");
+                  setOpenNavMenu(null);
+                }}
+              >
+                <span>Audit History ({auditLogs.length})</span>
+              </button>
+            </div>
+          </div>
+
           <button
+            ref={(el) => {
+              navItemRefs.current.analytics = el;
+            }}
             type="button"
-            className={`nav-tab ${tab === "integrations" ? "active" : ""}`}
-            aria-current={tab === "integrations" ? "page" : undefined}
-            onClick={() => setTab("integrations")}
-          >
-            Integrations &amp; Comms
-          </button>
-          <button
-            type="button"
-            className={`nav-tab ${tab === "audit" ? "active" : ""}`}
-            aria-current={tab === "audit" ? "page" : undefined}
-            onClick={() => setTab("audit")}
-          >
-            Audit History ({auditLogs.length})
-          </button>
-          <button
-            type="button"
-            className={`nav-tab ${tab === "analytics" ? "active" : ""}`}
+            className={`nav-tab ${activeNavGroup === "analytics" ? "active" : ""}`}
             aria-current={tab === "analytics" ? "page" : undefined}
-            onClick={() => setTab("analytics")}
+            onClick={() => {
+              setTab("analytics");
+              setOpenNavMenu(null);
+            }}
           >
             Analytics
           </button>
         </nav>
 
         <div className="nav-sync-meta">
-          {lastUpdatedAt && <span>Updated {lastUpdatedAt}</span>}
+          {lastUpdatedAt && <span className="nav-updated-at">Updated {lastUpdatedAt}</span>}
           <button
             type="button"
-            className="btn"
+            className="btn btn-compact"
             onClick={() => void refreshSnapshot(true)}
             disabled={loading || refreshing}
           >
-            <IconRefreshCw size={13} />
+            <IconRefreshCw size={12} />
             {refreshing ? "Refreshing…" : "Refresh"}
           </button>
         </div>
@@ -794,60 +994,64 @@ export function App() {
               appointmentsBookedToday={appointmentsBookedToday}
             />
 
-            {tab === "operations" && (
-              <>
-                <div className="split-grid">
-                  <LiveCallsTable
-                    calls={calls}
-                    selectedCallRef={selectedCallRef}
-                    onSelectCall={setSelectedCallRef}
-                  />
-                  <CallDetailsPanel call={selectedCall} />
-                </div>
-                <PatientJourneyPanel call={selectedCall} />
-              </>
-            )}
+            <div key={tab} className="tab-transition-stage">
+              {tab === "operations" && (
+                <>
+                  <div className="split-grid">
+                    <LiveCallsTable
+                      calls={calls}
+                      selectedCallRef={selectedCallRef}
+                      onSelectCall={setSelectedCallRef}
+                    />
+                    <CallDetailsPanel call={selectedCall} />
+                  </div>
+                  <PatientJourneyPanel call={selectedCall} />
+                </>
+              )}
 
-            {tab === "escalations" && (
-              <EscalationCentre
-                escalations={escalations}
-                pendingCount={metrics.pendingEscalations}
-                pendingActions={pendingEscalationActions}
-                onAcknowledge={(id) => void handleEscalationAction(id, "CLAIM")}
-                onResolve={(id, notes) => void handleEscalationAction(id, "RESOLVE", notes)}
-                onRequestTransfer={
-                  api.requestEscalationTransfer
-                    ? (id, dest, notes) => void handleRequestTransfer(id, dest, notes)
-                    : undefined
-                }
-              />
-            )}
+              {tab === "escalations" && (
+                <EscalationCentre
+                  escalations={escalations}
+                  pendingCount={metrics.pendingEscalations}
+                  pendingActions={pendingEscalationActions}
+                  onAcknowledge={(id) => void handleEscalationAction(id, "CLAIM")}
+                  onResolve={(id, notes) => void handleEscalationAction(id, "RESOLVE", notes)}
+                  onRequestTransfer={
+                    api.requestEscalationTransfer
+                      ? (id, dest, notes) => void handleRequestTransfer(id, dest, notes)
+                      : undefined
+                  }
+                />
+              )}
 
-            {tab === "appointments" && (
-              <AppointmentsPanel
-                api={api}
-                calls={calls}
-                appointmentsBookedToday={appointmentsBookedToday}
-              />
-            )}
+              {tab === "appointments" && (
+                <AppointmentsPanel
+                  api={api}
+                  calls={calls}
+                  appointmentsBookedToday={appointmentsBookedToday}
+                />
+              )}
 
-            {tab === "knowledge" && (
-              <KnowledgePanel api={api} onNotify={pushToast} />
-            )}
+              {tab === "knowledge" && (
+                <KnowledgePanel api={api} onNotify={pushToast} />
+              )}
 
-            {tab === "integrations" && (
-              <IntegrationsPanel api={api} onNotify={pushToast} />
-            )}
+              {tab === "integrations" && (
+                <IntegrationsPanel api={api} onNotify={pushToast} />
+              )}
 
-            {tab === "audit" && <AuditHistoryPanel logs={auditLogs} />}
+              {tab === "audit" && <AuditHistoryPanel logs={auditLogs} />}
 
-            {tab === "analytics" && (
-              <AnalyticsPanel
-                metrics={metrics}
-                escalationCount={escalations.length}
-                isDemoData={isDemoData}
-              />
-            )}
+              {tab === "analytics" && (
+                <AnalyticsPanel
+                  metrics={metrics}
+                  escalationCount={escalations.length}
+                  isDemoData={isDemoData}
+                  calls={calls}
+                  escalations={escalations}
+                />
+              )}
+            </div>
           </>
         )}
       </main>

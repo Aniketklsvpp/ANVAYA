@@ -8,6 +8,7 @@ import {
   IconMic,
   IconMicOff,
   IconPhone,
+  IconSend,
   IconShieldCheck,
   IconUser,
   IconVolume2,
@@ -840,13 +841,17 @@ export function PatientReceptionist() {
 
         <section className="patient-intro panel">
           <div>
-            <p className="patient-eyebrow">VOICE-FIRST HOSPITAL RECEPTION · ZERO ACCOUNT REQUIRED</p>
-            <h1>Welcome to ANVAYA Hospital Reception</h1>
-            <p>
-              Speak using your microphone or type in English, Hindi, Kannada, Hinglish, or Kanglish.
-              Verify once by OTP or new-patient registration before booking, or request hospital staff anytime.
-              ANVAYA never diagnoses or prescribes treatment.
+            <p className="patient-eyebrow">
+              VOICE-FIRST HOSPITAL RECEPTION{" "}
+              <span className="patient-eyebrow-dot" aria-hidden="true">
+                ·
+              </span>{" "}
+              ZERO ACCOUNT REQUIRED
             </p>
+            <h1>
+              <span className="editorial-italic">Welcome to</span>{" "}
+              ANVA<span className="brand-wordmark-coral">YA</span> Hospital Reception
+            </h1>
           </div>
           <div className="patient-intro-controls">
             <label className="patient-lang-label">
@@ -866,7 +871,7 @@ export function PatientReceptionist() {
             </label>
             {!session ? (
               <button
-                className="btn btn-primary"
+                className="btn btn-coral patient-start-btn"
                 type="button"
                 onClick={() => void startConversation()}
                 disabled={!!busy}
@@ -950,41 +955,54 @@ export function PatientReceptionist() {
 
         <div className="patient-columns">
           <section className="panel patient-chat" aria-label="Receptionist Conversation">
-            <div className="panel-header">
+            <div className="panel-header patient-chat-header">
               <div>
-                <h2 className="panel-title">Conversation</h2>
+                <div className="patient-chat-title-row">
+                  <h2 className="panel-title">Conversation</h2>
+                  <span
+                    className={`patient-chat-status-dot ${
+                      voiceState === "listening"
+                        ? "recording"
+                        : voiceState === "speaking"
+                          ? "speaking"
+                          : session && !escalated
+                            ? "active"
+                            : ""
+                    }`}
+                    aria-hidden="true"
+                  />
+                </div>
                 <p className="panel-subtitle">
                   Use microphone or text below. Audio stays local to this device.
                 </p>
               </div>
-              {verifiedName && (
-                <StatusBadge tone="ok" icon={<IconShieldCheck size={12} />} preserveCase>
-                  Verified · {verifiedName}
-                </StatusBadge>
-              )}
-            </div>
-
-            <div className="patient-voice-bar" aria-label="Voice status">
-              <div className="patient-voice-state">
-                <span
-                  className={`voice-dot ${
-                    voiceState === "listening"
-                      ? "recording"
-                      : voiceState === "speaking"
-                        ? "speaking"
-                        : voiceState === "ready"
-                          ? "ready"
-                          : ""
-                  }`}
-                />
-                <span>{voiceLabelMap[voiceState]}</span>
+              <div className="patient-chat-header-pills">
+                <div className="patient-voice-pill" aria-label="Voice status">
+                  <span
+                    className={`voice-dot ${
+                      voiceState === "listening"
+                        ? "recording"
+                        : voiceState === "speaking"
+                          ? "speaking"
+                          : voiceState === "ready"
+                            ? "ready"
+                            : ""
+                    }`}
+                  />
+                  <span>{voiceLabelMap[voiceState]}</span>
+                </div>
+                {speakingAudio && (
+                  <button type="button" className="btn patient-stop-audio-btn" onClick={stopPlayback}>
+                    <IconVolumeX size={13} />
+                    Stop audio
+                  </button>
+                )}
+                {verifiedName && (
+                  <StatusBadge tone="ok" icon={<IconShieldCheck size={12} />} preserveCase>
+                    Verified · {verifiedName}
+                  </StatusBadge>
+                )}
               </div>
-              {speakingAudio && (
-                <button type="button" className="btn" onClick={stopPlayback}>
-                  <IconVolumeX size={13} />
-                  Stop audio
-                </button>
-              )}
             </div>
 
             <div className="patient-messages" aria-live="polite">
@@ -1034,67 +1052,77 @@ export function PatientReceptionist() {
               <div ref={messagesEndRef} />
             </div>
 
-            <form className="patient-chat-form" onSubmit={(event) => void sendTurn(event)}>
-              <label className="sr-only" htmlFor="patient-message">
-                Your message
-              </label>
-              <input
-                id="patient-message"
-                value={draft}
-                onChange={(event) => setDraft(event.target.value)}
-                placeholder={
-                  !session
-                    ? "Start a conversation first"
-                    : escalated
-                      ? "Escalated to staff — routine chat paused"
-                      : "Type a message or click Use microphone…"
-                }
-                disabled={unavailable}
-              />
-              <button
-                className={`btn ${recording ? "btn-danger" : ""}`}
-                type="button"
-                onClick={() => void toggleRecording()}
-                disabled={!session || !!busy || escalated}
-              >
-                {recording ? <IconMicOff size={14} /> : <IconMic size={14} />}
-                {recording ? "Stop recording" : "Use microphone"}
-              </button>
-              <button
-                className="btn btn-primary"
-                type="submit"
-                disabled={!draft.trim() || unavailable}
-              >
-                Send
-              </button>
-            </form>
+            <div className="patient-composer-dock">
+              <div className="patient-mic-center">
+                <button
+                  className={`patient-mic-circle ${recording ? "recording" : ""}`}
+                  type="button"
+                  onClick={() => void toggleRecording()}
+                  disabled={!session || !!busy || escalated}
+                  aria-label={recording ? "Stop recording" : "Use microphone"}
+                  title={recording ? "Stop recording" : "Use microphone"}
+                >
+                  {recording ? <IconMicOff size={18} /> : <IconMic size={18} />}
+                </button>
+              </div>
 
-            {recording && (
-              <p className="recording-status" role="status">
-                Recording from microphone… select Stop recording to transcribe.
-              </p>
-            )}
-            {busy && (
-              <p className="patient-busy" role="status">
-                {busy}…
-              </p>
-            )}
+              <form className="patient-chat-form" onSubmit={(event) => void sendTurn(event)}>
+                <div className="patient-composer-pill">
+                  <label className="sr-only" htmlFor="patient-message">
+                    Your message
+                  </label>
+                  <input
+                    id="patient-message"
+                    value={draft}
+                    onChange={(event) => setDraft(event.target.value)}
+                    placeholder={
+                      !session
+                        ? "Start a conversation first"
+                        : escalated
+                          ? "Escalated to staff — routine chat paused"
+                          : "Type a message or click Use microphone…"
+                    }
+                    disabled={unavailable}
+                  />
+                  <button
+                    className="patient-send-pill"
+                    type="submit"
+                    disabled={!draft.trim() || unavailable}
+                  >
+                    Send
+                    <IconSend size={12} />
+                  </button>
+                </div>
+              </form>
 
-            <div className="patient-human-row">
-              <button
-                className="btn btn-danger-outline"
-                type="button"
-                onClick={() => void requestHumanHelp()}
-                disabled={!session || !!busy || escalated}
-              >
-                <IconAlertTriangle size={14} />
-                Request human assistance
-              </button>
-              {escalated && (
-                <span className="patient-escalation" role="status">
-                  Escalation queued for hospital staff
-                </span>
-              )}
+              <div className="patient-human-row">
+                <div className="patient-composer-meta">
+                  {recording ? (
+                    <span className="recording-status" role="status">
+                      Recording from microphone… select Stop recording to transcribe.
+                    </span>
+                  ) : busy ? (
+                    <span className="patient-busy" role="status">
+                      {busy}…
+                    </span>
+                  ) : escalated ? (
+                    <span className="patient-escalation" role="status">
+                      Escalation queued for hospital staff
+                    </span>
+                  ) : (
+                    <span>AUDIO STAYS LOCAL TO THIS DEVICE</span>
+                  )}
+                </div>
+                <button
+                  className="patient-human-pill"
+                  type="button"
+                  onClick={() => void requestHumanHelp()}
+                  disabled={!session || !!busy || escalated}
+                >
+                  <IconAlertTriangle size={13} />
+                  Request human assistance
+                </button>
+              </div>
             </div>
           </section>
 

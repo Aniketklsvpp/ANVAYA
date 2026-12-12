@@ -162,3 +162,12 @@ export function IconX({ size = 16, ...props }: IconProps) {
     </svg>
   );
 }
+
+export function IconSend({ size = 16, ...props }: IconProps) {
+  return (
+    <svg {...baseProps(size, props)}>
+      <path d="m22 2-7 20-4-9-9-4Z" />
+      <path d="M22 2 11 13" />
+    </svg>
+  );
+}

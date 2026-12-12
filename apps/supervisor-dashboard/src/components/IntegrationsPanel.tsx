@@ -95,25 +95,35 @@ export function IntegrationsPanel({ api, onNotify }: IntegrationsPanelProps) {
             </button>
           </div>
 
-          <div className="summary-grid" style={{ marginBottom: 14 }}>
-            <div className="summary-card">
-              <div className="summary-label">Telephony Provider ({snapshot.telephony.telephonyProvider})</div>
-              <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginTop: 6 }}>
-                <StatusBadge tone={snapshot.telephony.localVoiceWorkerReady ? "ok" : "warn"}>
+          <div className="readiness-grid">
+            <div className="readiness-subcard">
+              <div className="readiness-subcard-title">
+                Telephony Provider ({snapshot.telephony.telephonyProvider})
+              </div>
+              <div className="readiness-pill-row">
+                <StatusBadge tone={snapshot.telephony.localVoiceWorkerReady ? "ok" : "neutral"}>
                   Local worker:{" "}
                   {snapshot.telephony.localVoiceWorkerReady
                     ? "Configuration present"
                     : "Configuration unavailable"}
                 </StatusBadge>
-                <StatusBadge tone={snapshot.telephony.sipTrunkReady ? "ok" : "warn"}>
+                <StatusBadge tone={snapshot.telephony.sipTrunkReady ? "ok" : "neutral"}>
                   SIP Trunk:{" "}
                   {snapshot.telephony.sipTrunkReady ? "Configured (not verified)" : "Not Configured"}
                 </StatusBadge>
-                <StatusBadge tone={snapshot.telephony.livekitConnectivityReady ? "ok" : "warn"}>
+                <StatusBadge tone={snapshot.telephony.livekitConnectivityReady ? "ok" : "neutral"}>
                   LiveKit connectivity:{" "}
                   {snapshot.telephony.livekitConnectivityReady ? "Verified" : "Not verified"}
                 </StatusBadge>
-                <StatusBadge tone={snapshot.telephony.pstnOperational ? "ok" : "warn"}>
+                <StatusBadge
+                  tone={
+                    snapshot.telephony.pstnOperational
+                      ? "ok"
+                      : snapshot.telephony.telephonyProvider === "livekit_sip"
+                        ? "neutral"
+                        : "danger"
+                  }
+                >
                   Live PSTN:{" "}
                   {snapshot.telephony.pstnOperational
                     ? "Verified"
@@ -122,14 +132,16 @@ export function IntegrationsPanel({ api, onNotify }: IntegrationsPanelProps) {
                       : "Blocked (Needs Carrier/DID)"}
                 </StatusBadge>
               </div>
-              <p className="muted-text" style={{ fontSize: 12, marginTop: 6 }}>
+              <p className="muted-text" style={{ fontSize: 12, marginTop: 8, marginBottom: 0 }}>
                 {snapshot.telephony.detail}
               </p>
             </div>
 
-            <div className="summary-card">
-              <div className="summary-label">HIS / EMR Adapter ({snapshot.his.providerMode})</div>
-              <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginTop: 6 }}>
+            <div className="readiness-subcard">
+              <div className="readiness-subcard-title">
+                HIS / EMR Adapter ({snapshot.his.providerMode})
+              </div>
+              <div className="readiness-pill-row">
                 <StatusBadge tone={snapshot.his.operational ? "ok" : "danger"}>
                   Operational: {snapshot.his.operational ? "Yes" : "No"}
                 </StatusBadge>
@@ -137,26 +149,26 @@ export function IntegrationsPanel({ api, onNotify }: IntegrationsPanelProps) {
                   FHIR R4 URL: {snapshot.his.fhirBaseUrlConfigured ? "Configured" : "Not Configured"}
                 </StatusBadge>
               </div>
-              <p className="muted-text" style={{ fontSize: 12, marginTop: 6 }}>
+              <p className="muted-text" style={{ fontSize: 12, marginTop: 8, marginBottom: 0 }}>
                 {snapshot.his.detail}
               </p>
             </div>
 
-            <div className="summary-card">
-              <div className="summary-label">
+            <div className="readiness-subcard">
+              <div className="readiness-subcard-title">
                 Patient Messaging ({snapshot.notifications.notificationProviderMode})
               </div>
-              <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginTop: 6 }}>
+              <div className="readiness-pill-row">
                 {Object.entries(snapshot.notifications.channels).map(([channel, info]) => {
                   const configured = Boolean(info.configured);
                   return (
-                    <StatusBadge key={channel} tone={configured ? "ok" : "warn"}>
+                    <StatusBadge key={channel} tone={configured ? "ok" : "neutral"}>
                       {channel}: {configured ? "Configured (not verified)" : "Mock / Unconfigured"}
                     </StatusBadge>
                   );
                 })}
               </div>
-              <p className="muted-text" style={{ fontSize: 12, marginTop: 6 }}>
+              <p className="muted-text" style={{ fontSize: 12, marginTop: 8, marginBottom: 0 }}>
                 Auto Appointment Triggers:{" "}
                 {snapshot.notifications.eventTriggersEnabled ? "Enabled" : "Disabled"}
               </p>
