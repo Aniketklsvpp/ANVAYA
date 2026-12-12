@@ -18,7 +18,9 @@ from anvaya_voice.providers.stt import (
     MockSTTProvider,
 )
 from anvaya_voice.providers.tts import (
+    AzureSpeechTTSProvider,
     CartesiaTTSProvider,
+    EdgeTTSProvider,
     ElevenLabsTTSProvider,
     GoogleTTSProvider,
     MockTTSProvider,
@@ -76,10 +78,20 @@ def _build_tts(config: VoiceAgentConfig) -> TTSProvider:
         return ElevenLabsTTSProvider(api_key=config.speech.elevenlabs_api_key)
     if name == "google":
         return GoogleTTSProvider(credentials_path=config.speech.google_credentials_path)
+    if name in {"azure", "azure_speech"}:
+        return AzureSpeechTTSProvider(
+            speech_key=config.speech.azure_speech_key,
+            speech_region=config.speech.azure_speech_region,
+        )
     if name == "windows_sapi":
         return WindowsSapiTTSProvider(
             default_language=config.speech.local_tts_language,
             timeout_seconds=config.speech.local_tts_timeout_seconds,
+        )
+    if name == "edge_tts":
+        return EdgeTTSProvider(
+            default_language=config.speech.local_tts_language,
+            timeout_seconds=min(30.0, config.speech.local_tts_timeout_seconds),
         )
     raise ConfigurationError(f"Unsupported ANVAYA_TTS_PROVIDER: {name!r}")
 

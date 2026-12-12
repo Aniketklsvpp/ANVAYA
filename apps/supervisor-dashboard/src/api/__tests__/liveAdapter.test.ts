@@ -348,5 +348,73 @@ describe("LiveSupervisorAdapter", () => {
     expect(details.journeyHistory?.[0].note).toBe("Confirmed slot");
     expect(details.toolCalls).toHaveLength(1);
   });
+
+  it("maps disabled, configured-unverified, and capability fields in fetchIntegrationsSnapshot", async () => {
+    const mockFetch: typeof fetch = async (input) => {
+      const url = new URL(typeof input === "string" ? input : input instanceof URL ? input.href : input.url);
+      if (url.pathname.endsWith("/telephony/readiness")) {
+        return Response.json({
+          telephony_provider: "exotel",
+          telephony_enabled: false,
+          livekit_sip_inbound_enabled: false,
+          local_voice_worker_ready: false,
+          livekit_connectivity_ready: false,
+          sip_trunk_ready: false,
+          inbound_dispatch_ready: false,
+          human_transfer_ready: false,
+          pstn_operational: false,
+          fallback_did_configured: true,
+          capabilities: {
+            inbound_did: false,
+            sip_connectivity: false,
+            livekit_compatible: false,
+            caller_id_preservation: false,
+            sip_refer_transfer: false,
+            api_based_transfer: false,
+            webhooks: false,
+            call_recording_controls: false,
+            call_lifecycle_events: false,
+          },
+          detail: "Cloud SIP provider 'exotel' is disabled (TELEPHONY_ENABLED=false).",
+        });
+      }
+      if (url.pathname.endsWith("/his/readiness")) {
+        return Response.json({
+          provider_mode: "mock_his",
+          configured: true,
+          operational: true,
+          fhir_base_url_configured: false,
+          detail: "Mock HIS",
+        });
+      }
+      if (url.pathname.endsWith("/notifications/readiness")) {
+        return Response.json({
+          notification_provider_mode: "mock",
+          event_triggers_enabled: true,
+          channels: {},
+          limitations: [],
+        });
+      }
+      if (url.pathname.endsWith("/notifications")) {
+        return Response.json({ items: [] });
+      }
+      throw new Error(`Unexpected URL: ${url.pathname}`);
+    };
+
+    const adapter = new LiveSupervisorAdapter({
+      baseUrl: "http://localhost:8000/api/v1",
+      token: "sup-jwt",
+      hospitalId: "11111111-1111-1111-1111-111111111111",
+      fetchImpl: mockFetch,
+    });
+
+    const snap = await adapter.fetchIntegrationsSnapshot();
+    expect(snap.telephony.telephonyProvider).toBe("exotel");
+    expect(snap.telephony.telephonyEnabled).toBe(false);
+    expect(snap.telephony.livekitSipInboundEnabled).toBe(false);
+    expect(snap.telephony.localVoiceWorkerReady).toBe(false);
+    expect(snap.telephony.pstnOperational).toBe(false);
+    expect(snap.telephony.capabilities?.caller_id_preservation).toBe(false);
+  });
 });
 

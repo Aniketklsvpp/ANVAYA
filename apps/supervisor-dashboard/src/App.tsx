@@ -447,6 +447,33 @@ export function App() {
       setEscalations((prev) =>
         prev.map((e) => (e.id === escId ? { ...e, status } : e)),
       );
+    } else if (evt.event_type === "escalation.transfer_updated") {
+      const escId =
+        typeof evt.payload.escalation_id === "string" ? evt.payload.escalation_id : "";
+      const txState =
+        typeof evt.payload.transfer_state === "string"
+          ? evt.payload.transfer_state
+          : undefined;
+      const destType =
+        typeof evt.payload.destination_type === "string"
+          ? evt.payload.destination_type
+          : null;
+      const failReason =
+        typeof evt.payload.failure_reason === "string"
+          ? evt.payload.failure_reason
+          : null;
+      setEscalations((prev) =>
+        prev.map((e) =>
+          e.id === escId
+            ? {
+                ...e,
+                ...(txState ? { transferState: txState } : {}),
+                ...(destType ? { transferDestinationType: destType } : {}),
+                transferFailureReason: failReason,
+              }
+            : e,
+        ),
+      );
     } else if (
       (evt.event_type === "appointment.booked" ||
         evt.event_type === "appointment.rescheduled" ||
@@ -702,6 +729,13 @@ export function App() {
           </StatusBadge>
         }
       />
+
+      {isDemoData && (
+        <div className="demo-banner" role="status">
+          DEMO DATA MODE: Displaying explicit mock records via MockSupervisorAdapter.
+          Set VITE_ANVAYA_DASHBOARD_MODE=live when the FastAPI backend is running.
+        </div>
+      )}
 
       <div className="nav-bar">
         <nav ref={navRef} className="nav-tabs" aria-label="Dashboard Sections">

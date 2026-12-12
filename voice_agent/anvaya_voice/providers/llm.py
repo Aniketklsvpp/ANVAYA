@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import ipaddress
-from collections.abc import Sequence
+import json
+import time
+from collections.abc import AsyncIterator, Sequence
 from urllib.parse import urlsplit
 
 import httpx
@@ -172,8 +174,12 @@ class OllamaLLMProvider(LLMProvider):
                     json={
                         "model": self._model,
                         "stream": False,
-                        "keep_alive": "10m",
-                        "options": {"temperature": temperature},
+                        "keep_alive": "15m",
+                        "options": {
+                            "temperature": temperature,
+                            "num_ctx": 1024,
+                            "num_predict": 72,
+                        },
                         "messages": chat_messages,
                     },
                 )
@@ -200,4 +206,68 @@ class OllamaLLMProvider(LLMProvider):
             finish_reason="stop",
             is_mock=False,
         )
+
+    async def warmup(self) -> float:
+        """Pre-load the local Ollama model into RAM with a 1-token request."""
+        t0 = time.perf_counter()
+        async with httpx.AsyncClient(timeout=self._timeout_seconds) as client:
+            response = await client.post(
+                f"{self._base_url}/api/chat",
+                json={
+                    "model": self._model,
+                    "stream": False,
+                    "keep_alive": "15m",
+                    "options": {"num_ctx": 1024, "num_predict": 1, "temperature": 0},
+                    "messages": [{"role": "user", "content": "hi"}],
+                },
+            )
+            response.raise_for_status()
+        return round((time.perf_counter() - t0) * 1000.0, 1)
+
+    async def generate_stream(
+        self,
+        messages: Sequence[LLMMessage],
+        *,
+        system_instruction: str = "",
+        temperature: float = 0.3,
+    ) -> AsyncIterator[str]:
+        """Stream Ollama response tokens incrementally for low time-to-first-token (TTFT)."""
+        chat_messages: list[dict[str, str]] = []
+        if system_instruction:
+            chat_messages.append({"role": "system", "content": system_instruction})
+        chat_messages.extend(
+            {"role": message.role, "content": message.content}
+            for message in messages
+            if message.role in {"system", "user", "assistant"}
+        )
+        if not chat_messages:
+            raise ValueError("Ollama generation requires at least one text message.")
+
+        async with (
+            httpx.AsyncClient(timeout=self._timeout_seconds) as client,
+            client.stream(
+                "POST",
+                f"{self._base_url}/api/chat",
+                json={
+                    "model": self._model,
+                    "stream": True,
+                    "keep_alive": "15m",
+                    "options": {
+                        "temperature": temperature,
+                        "num_ctx": 1024,
+                        "num_predict": 72,
+                    },
+                    "messages": chat_messages,
+                },
+            ) as response,
+        ):
+            response.raise_for_status()
+            async for line in response.aiter_lines():
+                if not line:
+                    continue
+                event = json.loads(line)
+                message = event.get("message") if isinstance(event, dict) else None
+                content = message.get("content") if isinstance(message, dict) else None
+                if isinstance(content, str) and content:
+                    yield content
 

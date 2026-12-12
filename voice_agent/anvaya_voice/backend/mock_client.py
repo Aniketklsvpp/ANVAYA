@@ -12,6 +12,7 @@ from anvaya_voice.backend.interface import (
     SafetyEvaluationResult,
     SlotAvailabilityQuery,
 )
+from anvaya_voice.language import strip_non_emergency_medical_departments
 
 _MOCK_SAFETY_ESCALATE_RE = re.compile(
     r"\b(diagnose|diagnosis|prescribe|medicine|medication|tablet|dose|dosage|"
@@ -39,7 +40,9 @@ class MockBackendClient(BackendClient):
     async def evaluate_safety(
         self, session_id: str, utterance: str
     ) -> SafetyEvaluationResult:
-        if _MOCK_SAFETY_ESCALATE_RE.search(utterance):
+        if _MOCK_SAFETY_ESCALATE_RE.search(
+            strip_non_emergency_medical_departments(utterance)
+        ):
             return SafetyEvaluationResult(
                 decision="ESCALATE",
                 reason="clinical_safety_or_red_flag_detected",

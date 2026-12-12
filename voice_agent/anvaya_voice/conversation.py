@@ -13,7 +13,11 @@ from typing import Any
 
 from anvaya_voice.backend.interface import AvailableSlot, BackendClient, HandoffSummary
 from anvaya_voice.journey import JourneyState, validate_transition
-from anvaya_voice.language import LanguageMode, detect_language
+from anvaya_voice.language import (
+    LanguageMode,
+    detect_language,
+    strip_non_emergency_medical_departments,
+)
 from anvaya_voice.logging_utils import get_structured_logger, log_event
 from anvaya_voice.prompts.instructions import GREETING_TEMPLATES, build_turn_system_prompt
 from anvaya_voice.providers.base import LLMMessage, LLMProvider
@@ -156,7 +160,11 @@ _TOPIC_KEYWORDS: tuple[tuple[ConversationTopic, JourneyState, re.Pattern[str]], 
     (
         ConversationTopic.DEPARTMENT_INFO,
         JourneyState.INTENT_IDENTIFIED,
-        re.compile(r"\b(department|timing|timings|hours|opd|cardiology|orthopedic|pediatric|kahan|vibhaga)\b", re.IGNORECASE),
+        re.compile(
+            r"\b(department|timing|timings|hours|opd|cardiology|orthopedic|pediatric|"
+            r"general medicine|internal medicine|kahan|vibhaga)\b",
+            re.IGNORECASE,
+        ),
     ),
 )
 
@@ -208,7 +216,9 @@ def evaluate_offline_safety(text: str) -> tuple[bool, bool, str | None, str | No
                 best_severity = severity
                 best_rule = rule_id
 
-    if best_rule is None and _MEDICAL_ADVICE_OR_EMERGENCY_RE.search(text):
+    if best_rule is None and _MEDICAL_ADVICE_OR_EMERGENCY_RE.search(
+        strip_non_emergency_medical_departments(text)
+    ):
         best_severity = "HIGH"
         best_rule = "MEDICAL_ADVICE_BOUNDARY"
 
@@ -667,14 +677,27 @@ class ConversationManager:
                 self.context.journey_state = candidate_state
                 break
 
-        # 6. Delegate response generation to LLM provider (Gemini or MockLLM).
+        # 5b. Fast-path deterministic static hospital FAQ / non-diagnostic specialty guidance cache.
+        static_reply = self._static_faq_reply(text, self.context.language)
+        if static_reply is not None:
+            self.context.history.append(LLMMessage(role="assistant", content=static_reply))
+            self.context.last_turn_interrupted = False
+            return TurnResult(
+                reply_text=static_reply,
+                language=self.context.language,
+                topic=self.context.topic,
+                journey_state=self.context.journey_state,
+                requires_confirmation=self.context.pending_action is not None,
+            )
+
+        # 6. Delegate response generation to LLM provider with a bounded history window.
         system_prompt = build_turn_system_prompt(
             self.context.language,
             has_pending_confirmation=self.context.pending_action is not None,
             interrupted_previous_turn=self.context.last_turn_interrupted,
         )
         llm_response = await self._llm.generate(
-            self.context.history,
+            self.context.history[-6:],
             system_instruction=system_prompt,
         )
         reply_text = self._enforce_one_question_guardrail(llm_response.text)
@@ -688,6 +711,36 @@ class ConversationManager:
             journey_state=self.context.journey_state,
             requires_confirmation=self.context.pending_action is not None,
         )
+
+    @staticmethod
+    @lru_cache(maxsize=64)
+    def _static_faq_reply(text: str, language: LanguageMode) -> str | None:
+        """Return cached non-diagnostic replies for static hospital FAQs & department routing queries."""
+        cleaned = " ".join(text.casefold().split())
+        if re.fullmatch(r"(hello|hi|hey|good morning|good afternoon|good evening|namaste|namaskara)[.!]?", cleaned):
+            return GREETING_TEMPLATES.get(language, GREETING_TEMPLATES[LanguageMode.ENGLISH])
+        if re.search(r"\bwhich\s+(?:hospital\s+)?department\b", cleaned):
+            if any(k in cleaned for k in ("knee", "joint", "bone", "spine", "fracture", "ortho")):
+                return (
+                    "For joint, knee, or bone concerns, our Orthopedics department handles consultations. "
+                    "Would you like me to check available Orthopedics appointment slots?"
+                )
+            if any(k in cleaned for k in ("heart", "cardiac", "cardio", "bp", "blood pressure")):
+                return (
+                    "For heart and blood pressure checkups, our Cardiology department handles appointments. "
+                    "Would you like me to check available Cardiology slots?"
+                )
+            if any(k in cleaned for k in ("fever", "cough", "cold", "general", "physician", "checkup")):
+                return (
+                    "Our General Medicine department handles routine adult consultations and general checkups. "
+                    "Would you like me to check available General Medicine slots?"
+                )
+        if re.search(r"\b(opd timings|hospital hours|visiting hours|hospital address|location)\b", cleaned):
+            return (
+                "Anvaya Hospital outpatient consultations run Monday through Saturday, 9 AM to 7 PM, at Bannerghatta Road and Whitefield. "
+                "Would you like to check doctor availability?"
+            )
+        return None
 
     @staticmethod
     def _enforce_one_question_guardrail(text: str) -> str:

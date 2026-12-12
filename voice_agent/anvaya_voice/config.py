@@ -50,6 +50,7 @@ class LiveKitConfig:
     room_prefix: str = "anvaya-call-"
     sip_trunk_id: str = ""
     sip_dispatch_rule_id: str = ""
+    sip_inbound_enabled: bool = False
 
     @property
     def is_configured(self) -> bool:
@@ -57,11 +58,11 @@ class LiveKitConfig:
 
     @property
     def sip_ingress_configured(self) -> bool:
-        return bool(self.sip_trunk_id)
+        return bool(self.sip_inbound_enabled and self.sip_trunk_id)
 
     @property
     def sip_dispatch_configured(self) -> bool:
-        return bool(self.sip_dispatch_rule_id)
+        return bool(self.sip_inbound_enabled and self.sip_dispatch_rule_id)
 
     def require_configured(self) -> None:
         missing = [
@@ -118,6 +119,8 @@ class SpeechConfig:
     cartesia_api_key: str = ""
     elevenlabs_api_key: str = ""
     google_credentials_path: str = ""
+    azure_speech_key: str = ""
+    azure_speech_region: str = ""
 
 
 @dataclass(frozen=True)
@@ -162,6 +165,8 @@ class VoiceAgentConfig:
     gemini: GeminiConfig = field(default_factory=GeminiConfig)
     llm: LLMConfig = field(default_factory=LLMConfig)
     speech: SpeechConfig = field(default_factory=SpeechConfig)
+    telephony_provider: str = "local_sim"
+    telephony_enabled: bool = False
     fallback_did_number: str = ""
     reception_transfer_destination: str = ""
     emergency_transfer_destination: str = ""
@@ -169,7 +174,7 @@ class VoiceAgentConfig:
 
     @classmethod
     def from_env(cls, env_path: Path | None = None) -> VoiceAgentConfig:
-        """Build configuration from environment variables."""
+        """Build configuration from environment variables (reconciling ANVAYA_* and TELEPHONY_*)."""
         _load_dotenv_if_present(env_path)
         raw_mode = os.getenv("ANVAYA_MODE", "local_mock").strip().lower()
         mode: Literal["local_mock", "livekit"] = (
@@ -178,6 +183,30 @@ class VoiceAgentConfig:
         raw_backend_mode = os.getenv("ANVAYA_BACKEND_MODE", "mock").strip().lower()
         backend_mode: Literal["mock", "live"] = (
             "live" if raw_backend_mode == "live" else "mock"
+        )
+        fallback_did = (
+            os.getenv("ANVAYA_FALLBACK_DID_NUMBER", "").strip()
+            or os.getenv("TELEPHONY_FALLBACK_DID", "").strip()
+            or os.getenv("TELEPHONY_DID", "").strip()
+        )
+        reception_dest = (
+            os.getenv("ANVAYA_RECEPTION_TRANSFER_DESTINATION", "").strip()
+            or os.getenv("TELEPHONY_RECEPTION_DESTINATION", "").strip()
+        )
+        emergency_dest = (
+            os.getenv("ANVAYA_EMERGENCY_TRANSFER_DESTINATION", "").strip()
+            or os.getenv("TELEPHONY_EMERGENCY_DESTINATION", "").strip()
+        )
+        raw_transfer_enabled = (
+            os.getenv("ANVAYA_TELEPHONY_TRANSFER_ENABLED")
+            or os.getenv("TELEPHONY_TRANSFER_ENABLED")
+            or "false"
+        )
+        telephony_enabled = (
+            os.getenv("TELEPHONY_ENABLED", "false").strip().lower() in {"1", "true", "yes"}
+        )
+        sip_inbound_enabled = (
+            os.getenv("LIVEKIT_SIP_INBOUND_ENABLED", "false").strip().lower() in {"1", "true", "yes"}
         )
         return cls(
             mode=mode,
@@ -192,7 +221,7 @@ class VoiceAgentConfig:
                 service_subject=os.getenv("ANVAYA_SERVICE_SUBJECT", "anvaya-voice-worker").strip(),
                 hospital_id=os.getenv("ANVAYA_HOSPITAL_ID", "").strip(),
                 branch_id=os.getenv("ANVAYA_BRANCH_ID", "").strip(),
-                fallback_did_number=os.getenv("ANVAYA_FALLBACK_DID_NUMBER", "").strip(),
+                fallback_did_number=fallback_did,
             ),
             livekit=LiveKitConfig(
                 url=os.getenv("LIVEKIT_URL", "").strip(),
@@ -203,6 +232,7 @@ class VoiceAgentConfig:
                 sip_dispatch_rule_id=os.getenv(
                     "LIVEKIT_SIP_DISPATCH_RULE_ID", ""
                 ).strip(),
+                sip_inbound_enabled=sip_inbound_enabled,
             ),
             gemini=GeminiConfig(
                 api_key=os.getenv("GEMINI_API_KEY", "").strip(),
@@ -240,15 +270,14 @@ class VoiceAgentConfig:
                 cartesia_api_key=os.getenv("CARTESIA_API_KEY", "").strip(),
                 elevenlabs_api_key=os.getenv("ELEVENLABS_API_KEY", "").strip(),
                 google_credentials_path=os.getenv("GOOGLE_APPLICATION_CREDENTIALS", "").strip(),
+                azure_speech_key=os.getenv("AZURE_SPEECH_KEY", "").strip(),
+                azure_speech_region=os.getenv("AZURE_SPEECH_REGION", "").strip(),
             ),
-            fallback_did_number=os.getenv("ANVAYA_FALLBACK_DID_NUMBER", "").strip(),
-            reception_transfer_destination=os.getenv(
-                "ANVAYA_RECEPTION_TRANSFER_DESTINATION", ""
-            ).strip(),
-            emergency_transfer_destination=os.getenv(
-                "ANVAYA_EMERGENCY_TRANSFER_DESTINATION", ""
-            ).strip(),
-            transfer_enabled=os.getenv("ANVAYA_TELEPHONY_TRANSFER_ENABLED", "false").strip().lower()
-            in {"1", "true", "yes"},
+            telephony_provider=os.getenv("TELEPHONY_PROVIDER", "local_sim").strip().lower(),
+            telephony_enabled=telephony_enabled,
+            fallback_did_number=fallback_did,
+            reception_transfer_destination=reception_dest,
+            emergency_transfer_destination=emergency_dest,
+            transfer_enabled=raw_transfer_enabled.strip().lower() in {"1", "true", "yes"},
         )
 

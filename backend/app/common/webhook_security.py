@@ -8,6 +8,8 @@ from fastapi import status
 
 from app.core.exceptions import AppError
 
+_MAX_FUTURE_CLOCK_SKEW_SECONDS = 60
+
 
 def compute_hmac_sha256_signature(raw_body: bytes, secret: str) -> str:
     return hmac.new(secret.encode("utf-8"), raw_body, hashlib.sha256).hexdigest()
@@ -20,8 +22,10 @@ def verify_webhook_hmac(
     secret: str,
     timestamp_epoch: int | None = None,
     replay_ttl_seconds: int = 300,
+    require_timestamp: bool = False,
+    max_future_skew_seconds: int = _MAX_FUTURE_CLOCK_SKEW_SECONDS,
 ) -> None:
-    """Validate an HMAC-SHA256 signature and, when supplied, its freshness timestamp."""
+    """Validate an HMAC-SHA256 signature and enforce bounded past/future replay windows."""
     if not secret or not secret.strip():
         raise AppError(
             status.HTTP_503_SERVICE_UNAVAILABLE,
@@ -42,9 +46,17 @@ def verify_webhook_hmac(
             "INVALID_WEBHOOK_SIGNATURE",
             "Invalid webhook signature.",
         )
-    if timestamp_epoch is not None and abs(int(time.time()) - timestamp_epoch) > replay_ttl_seconds:
+    if require_timestamp and (timestamp_epoch is None or timestamp_epoch <= 0):
         raise AppError(
             status.HTTP_401_UNAUTHORIZED,
-            "WEBHOOK_TIMESTAMP_EXPIRED",
-            "Webhook timestamp outside the allowed replay window.",
+            "WEBHOOK_TIMESTAMP_MISSING",
+            "Webhook timestamp is required for replay protection.",
         )
+    if timestamp_epoch is not None:
+        now = int(time.time())
+        if timestamp_epoch - now > max_future_skew_seconds or now - timestamp_epoch > replay_ttl_seconds:
+            raise AppError(
+                status.HTTP_401_UNAUTHORIZED,
+                "WEBHOOK_TIMESTAMP_EXPIRED",
+                "Webhook timestamp outside the allowed replay window.",
+            )

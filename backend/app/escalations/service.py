@@ -44,6 +44,15 @@ def _minimize_transcript_excerpt(excerpt: str | None) -> str | None:
     return cleaned[:2000]
 
 
+def _mask_transfer_target(target: str | None) -> str | None:
+    if not target:
+        return None
+    s = target.strip()
+    if len(s) <= 4:
+        return "****"
+    return f"{s[:3]}***{s[-4:]}"
+
+
 def to_escalation_response(esc: EscalationRecord) -> EscalationResponse:
     return EscalationResponse(
         escalation_id=esc.id,
@@ -69,7 +78,7 @@ def to_escalation_response(esc: EscalationRecord) -> EscalationResponse:
             if esc.transfer_destination_type
             else None
         ),
-        transfer_target=esc.transfer_target,
+        transfer_target=_mask_transfer_target(esc.transfer_target),
         transfer_provider_ref=esc.transfer_provider_ref,
         transfer_failure_reason=esc.transfer_failure_reason,
     )

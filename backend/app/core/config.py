@@ -77,6 +77,18 @@ class Settings(BaseSettings):
     local_llm_timeout_seconds: float = 20.0
     local_stt_model: str = "tiny"
     local_stt_compute_type: str = "int8"
+    local_tts_edge_enabled: bool = True
+    local_tts_edge_timeout_seconds: float = 12.0
+    local_tts_provider: str = "auto"
+    local_tts_allow_sapi_fallback: bool = False
+    local_tts_edge_voice_en: str = "en-IN-NeerjaExpressiveNeural"
+    local_tts_edge_voice_hi: str = "hi-IN-SwaraNeural"
+    local_tts_edge_voice_kn: str = "kn-IN-SapnaNeural"
+    local_tts_edge_voice_hinglish: str = "en-US-AvaMultilingualNeural"
+    elevenlabs_api_key: str = ""
+    azure_speech_key: str = ""
+    azure_speech_region: str = ""
+    google_application_credentials: str = ""
 
     # Approved Knowledge & Local-First RAG
     rag_chunk_size_chars: int = 700
@@ -111,13 +123,18 @@ class Settings(BaseSettings):
 
     # Telephony & LiveKit SIP Integration
     telephony_provider: str = "local_sim"
+    telephony_enabled: bool = False
+    telephony_did: str = ""
+    telephony_sip_uri: str = ""
     telephony_webhook_secret: str = ""
     telephony_replay_ttl_seconds: int = 300
+    telephony_transfer_timeout_seconds: int = 20
     livekit_url: str = ""
     livekit_api_key: str = ""
     livekit_api_secret: str = ""
     livekit_sip_trunk_id: str = ""
     livekit_sip_dispatch_rule_id: str = ""
+    livekit_sip_inbound_enabled: bool = False
     telephony_fallback_did: str = ""
     telephony_reception_destination: str = ""
     telephony_appointment_destination: str = ""
@@ -136,6 +153,17 @@ class Settings(BaseSettings):
                 raise ValueError(
                     "Production requires a unique JWT_SECRET_KEY with at least 32 characters."
                 )
+            if self.telephony_enabled:
+                provider = self.telephony_provider.strip().casefold()
+                if provider in {"", "none", "disabled", "local_sim"}:
+                    raise ValueError(
+                        "Production with TELEPHONY_ENABLED=true cannot use local_sim or disabled telephony provider."
+                    )
+                webhook_secret = self.telephony_webhook_secret.strip()
+                if len(webhook_secret) < 32:
+                    raise ValueError(
+                        "Production with TELEPHONY_ENABLED=true requires TELEPHONY_WEBHOOK_SECRET of at least 32 characters."
+                    )
         return self
 
     @property

@@ -93,13 +93,15 @@ def test_missing_livekit_sip_trunk_and_dispatch_are_reported():
 
 def test_readiness_report_never_contains_secret_values():
     config = VoiceAgentConfig(
+        telephony_enabled=True,
         livekit=LiveKitConfig(
             url="wss://example.invalid",
             api_key="DO-NOT-PRINT-KEY",
             api_secret="DO-NOT-PRINT-SECRET",
             sip_trunk_id="ST-test",
             sip_dispatch_rule_id="DR-test",
-        )
+            sip_inbound_enabled=True,
+        ),
     )
     report = get_livekit_readiness_report(config)
     serialized = repr(report)
@@ -142,20 +144,67 @@ def test_provider_readiness_requires_credentials_for_selected_plugins(tmp_path):
     assert configured["llm_configured"] is True
 
 
-def test_invalid_dialed_and_caller_metadata_are_rejected():
-    invalid_did = resolve_call_telephony_context(
-        room_name="lk-invalid",
-        job_context=_Context(),
-        fallback_did_number="not-a-did",
-    )
+def test_invalid_dialed_metadata_rejected_while_bad_caller_sanitized_without_drop():
     invalid_did = CallTelephonyContext(
-        external_call_sid=invalid_did.external_call_sid,
+        external_call_sid="lk-invalid",
         dialed_number="not-a-did",
-        caller_number="***",
+        caller_number=None,
     )
     issues = validate_inbound_call_metadata(invalid_did)
     assert any("DID" in issue or "route" in issue for issue in issues)
-    assert any("Caller" in issue for issue in issues)
+
+    # Spaced, IDD, withheld, and malformed caller numbers sanitize cleanly without dropping calls
+    class _MessySipRoom:
+        remote_participants = {
+            "p1": type(
+                "_P",
+                (),
+                {
+                    "identity": "sip_caller",
+                    "attributes": {
+                        "sip.trunkPhoneNumber": "sip:+918040001100@anvaya-blr.sip.livekit.cloud:5061;transport=tls",
+                        "sip.phoneNumber": "bad<script>",
+                        "sip.callID": "sip-cid-12345",
+                    },
+                },
+            )()
+        }
+
+    class _MessyCtx:
+        room = _MessySipRoom()
+
+    sanitized_ctx = resolve_call_telephony_context(room_name="anvaya-call-messy", job_context=_MessyCtx())
+    assert sanitized_ctx.dialed_number == "+918040001100"
+    assert sanitized_ctx.caller_number is None
+    assert sanitized_ctx.caller_id_status == "MALFORMED"
+    assert sanitized_ctx.sip_call_id == "sip-cid-12345"
+    assert validate_inbound_call_metadata(sanitized_ctx) == []
+
+    for withheld in ("anonymous", "private", "unavailable", "withheld", "restricted"):
+        class _WhRoom:
+            metadata = {"sip.trunkPhoneNumber": "+918040001100", "sip.phoneNumber": withheld}
+
+        class _WhCtx:
+            room = _WhRoom()
+
+        wh_ctx = resolve_call_telephony_context(room_name="anvaya-call-wh", job_context=_WhCtx())
+        assert wh_ctx.caller_number is None
+        assert wh_ctx.caller_id_status == "WITHHELD"
+        assert validate_inbound_call_metadata(wh_ctx) == []
+
+    class _SpacedRoom:
+        metadata = {
+            "sip.trunkPhoneNumber": "00918040001100",
+            "sip.phoneNumber": '"Patient" <sips:+91 98450-01122@sip.exotel.in;user=phone>',
+        }
+
+    class _SpacedCtx:
+        room = _SpacedRoom()
+
+    spaced_ctx = resolve_call_telephony_context(room_name="anvaya-call-spaced", job_context=_SpacedCtx())
+    assert spaced_ctx.dialed_number == "+918040001100"
+    assert spaced_ctx.caller_number == "+919845001122"
+    assert spaced_ctx.caller_id_status == "VALID"
 
 
 def test_missing_tenant_routing_metadata_is_rejected():
@@ -180,9 +229,84 @@ def test_duplicate_context_keeps_the_same_external_call_sid():
     assert first.external_call_sid == second.external_call_sid
 
 
-def test_livekit_sip_ids_are_loaded_from_environment(monkeypatch):
+def test_livekit_sip_ids_and_reconciled_telephony_vars_loaded_from_env(monkeypatch):
     monkeypatch.setenv("LIVEKIT_SIP_TRUNK_ID", "ST-environment-test")
     monkeypatch.setenv("LIVEKIT_SIP_DISPATCH_RULE_ID", "DR-environment-test")
+    monkeypatch.setenv("LIVEKIT_SIP_INBOUND_ENABLED", "true")
+    monkeypatch.setenv("TELEPHONY_ENABLED", "true")
+    monkeypatch.setenv("TELEPHONY_PROVIDER", "exotel")
+    monkeypatch.setenv("TELEPHONY_FALLBACK_DID", "+918040001100")
+    monkeypatch.setenv("TELEPHONY_RECEPTION_DESTINATION", "+918040009999")
+    monkeypatch.setenv("TELEPHONY_TRANSFER_ENABLED", "true")
     config = VoiceAgentConfig.from_env(Path("/nonexistent/anvaya.env"))
     assert config.livekit.sip_trunk_id == "ST-environment-test"
     assert config.livekit.sip_dispatch_rule_id == "DR-environment-test"
+    assert config.livekit.sip_inbound_enabled is True
+    assert config.telephony_enabled is True
+    assert config.telephony_provider == "exotel"
+    assert config.fallback_did_number == "+918040001100"
+    assert config.reception_transfer_destination == "+918040009999"
+    assert config.transfer_enabled is True
+
+    # Readiness respects LIVEKIT_SIP_INBOUND_ENABLED=false
+    disabled_report = get_livekit_readiness_report(
+        VoiceAgentConfig(
+            telephony_enabled=False,
+            livekit=LiveKitConfig(
+                url="wss://example.invalid",
+                api_key="k",
+                api_secret="s",
+                sip_trunk_id="ST-1",
+                sip_dispatch_rule_id="SDR-1",
+                sip_inbound_enabled=False,
+            ),
+        )
+    )
+    assert disabled_report["sip_trunk_configured"] is False
+    assert disabled_report["sip_dispatch_configured"] is False
+    assert disabled_report["pstn_ready"] is False
+
+
+def test_livekit_sip_participant_attributes_and_indian_did_routing():
+    class _SipParticipant:
+        identity = "sip_+919876543210"
+        attributes = {
+            "sip.trunkPhoneNumber": "sip:+918040001100@example.sip.livekit.cloud",
+            "sip.phoneNumber": "+919876543210",
+            "forwarded_from": "+919000009999",
+        }
+
+    class _SipRoom:
+        remote_participants = {"p1": _SipParticipant()}
+
+    class _SipContext:
+        room = _SipRoom()
+
+    context = resolve_call_telephony_context(
+        room_name="anvaya-call-lk-99",
+        job_context=_SipContext(),
+    )
+    assert context.dialed_number == "+918040001100"
+    assert context.caller_number == "+919876543210"
+    assert validate_inbound_call_metadata(context) == []
+
+
+def test_forwarding_and_jio_number_fields_are_redacted_from_voice_logs(caplog):
+    import logging
+
+    from anvaya_voice.logging_utils import get_structured_logger, log_event
+
+    logger = get_structured_logger("test.telephony.redaction")
+    with caplog.at_level(logging.INFO):
+        log_event(
+            logger,
+            "sip_inbound",
+            session_id="anvaya-call-redact",
+            forwarded_from="+919000009999",
+            jio_number="+919000009999",
+            trunk_phone="+918040001100",
+        )
+    joined = "\n".join(rec.message for rec in caplog.records)
+    assert "+919000009999" not in joined
+    assert "+918040001100" not in joined
+    assert "[REDACTED]" in joined

@@ -11,6 +11,7 @@ Enforces deterministic safety, verification, and explicit-confirmation rules:
 from __future__ import annotations
 
 import hashlib
+import inspect
 import json
 import re
 from collections.abc import Awaitable, Callable
@@ -392,6 +393,9 @@ class AnvayaToolExecutor:
         dialed_number: str = "",
         caller_number: str | None = None,
         language: str = "en",
+        provider_call_sid: str | None = None,
+        sip_call_id: str | None = None,
+        livekit_room_name: str | None = None,
     ) -> BackendOperationResult:
         self._verified_patient_id = None
         self._selected_appointment_id = None
@@ -422,12 +426,23 @@ class AnvayaToolExecutor:
                 message="Live call initialization requires the dialed DID or configured fallback DID.",
                 is_mock=False,
             )
-        return await starter(
-            external_call_sid=external_call_sid,
-            dialed_number=dialed_number,
-            caller_number=caller_number,
-            language=language,
-        )
+        kwargs: dict[str, Any] = {
+            "external_call_sid": external_call_sid,
+            "dialed_number": dialed_number,
+            "caller_number": caller_number,
+            "language": language,
+        }
+        try:
+            params = inspect.signature(starter).parameters
+            if "provider_call_sid" in params:
+                kwargs["provider_call_sid"] = provider_call_sid
+            if "sip_call_id" in params:
+                kwargs["sip_call_id"] = sip_call_id
+            if "livekit_room_name" in params:
+                kwargs["livekit_room_name"] = livekit_room_name
+        except (TypeError, ValueError):
+            pass
+        return await starter(**kwargs)
 
     async def end_call(
         self, *, end_reason: str = "COMPLETED", duration_seconds: int = 0
@@ -929,8 +944,47 @@ class AnvayaToolExecutor:
             completed_actions=completed_actions,
         )
         result = await self.backend.request_human_handoff(summary, reason=reason)
-        if result.accepted:
-            self.handoff_recorded = True
+        if not result.accepted:
+            return result
+        self.handoff_recorded = True
+        escalation_id = (result.details or {}).get("escalation_id")
+        requester = self._get_live_method("request_escalation_transfer")
+        if escalation_id and requester is not None:
+            is_emergency = (
+                urgency in {"HIGH", "CRITICAL"}
+                or any(marker in reason.casefold() for marker in ("clinical", "medical", "red_flag", "emergency"))
+            )
+            dest = "EMERGENCY_DESK" if is_emergency else "RECEPTION_DESK"
+            try:
+                tx_res = await requester(
+                    escalation_id=str(escalation_id),
+                    destination_type=dest,
+                )
+            except Exception as exc:
+                log_event(
+                    logger,
+                    "voice_escalation_transfer_request_failed",
+                    session_id=self.session_id,
+                    error=type(exc).__name__,
+                )
+                tx_res = None
+            details = dict(result.details or {})
+            if tx_res is not None:
+                details["transfer_state"] = (tx_res.details or {}).get("transfer_state", tx_res.status_label)
+                details["transfer_completed"] = details["transfer_state"] == "TRANSFER_COMPLETED"
+                details["fallback_instructions"] = (tx_res.details or {}).get("fallback_instructions") or tx_res.message
+                if (tx_res.details or {}).get("failure_reason"):
+                    details["transfer_failure_reason"] = tx_res.details["failure_reason"]
+            else:
+                details["transfer_state"] = "TRANSFER_FAILED"
+                details["transfer_completed"] = False
+            return BackendOperationResult(
+                accepted=True,
+                status_label=result.status_label,
+                message=result.message,
+                is_mock=result.is_mock,
+                details=details,
+            )
         return result
 
 

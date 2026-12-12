@@ -1871,3 +1871,281 @@ async def test_expired_receptionist_token_and_db_failure_leaves_no_orphan_bookin
         )
     ).scalar_one()
     assert after_count == before_count
+
+
+def test_sapi_tts_serializes_concurrent_calls_without_reusing_stale_engines(monkeypatch):
+    """Concurrent SAPI inspections/synthesis must serialize and clear cached engines cleanly."""
+    import concurrent.futures
+    import sys
+    import threading
+    import time
+    from types import ModuleType
+
+    from app.receptionist.speech import synthesize_local_speech
+
+    active_threads = 0
+    max_concurrent = 0
+    guard = threading.Lock()
+    active_engines: dict[str, object] = {}
+
+    class _Voice:
+        id = "mock-en"
+        name = "Mock English"
+        languages = ("en-US",)
+
+    class _Engine:
+        def getProperty(self, name):
+            assert name == "voices"
+            return [_Voice()]
+
+        def setProperty(self, name, value):
+            return None
+
+        def save_to_file(self, text, filename):
+            with open(filename, "wb") as handle:
+                handle.write(b"RIFF" + b"\x00" * 64)
+
+        def runAndWait(self):
+            nonlocal active_threads, max_concurrent
+            with guard:
+                active_threads += 1
+                max_concurrent = max(max_concurrent, active_threads)
+            time.sleep(0.02)
+            with guard:
+                active_threads -= 1
+
+        def stop(self):
+            return None
+
+    fake_pyttsx3 = ModuleType("pyttsx3")
+    fake_pyttsx3._activeEngines = active_engines  # type: ignore[attr-defined]
+
+    def _init(driverName=None):
+        assert driverName == "sapi5"
+        assert "sapi5" not in active_engines
+        eng = _Engine()
+        active_engines["sapi5"] = eng
+        return eng
+
+    fake_pyttsx3.init = _init  # type: ignore[attr-defined]
+    monkeypatch.setitem(sys.modules, "pyttsx3", fake_pyttsx3)
+
+    with concurrent.futures.ThreadPoolExecutor(max_workers=4) as executor:
+        outputs = list(
+            executor.map(lambda idx: synthesize_local_speech(f"Hello {idx}", language="en"), range(4))
+        )
+
+    assert len(outputs) == 4
+    assert all(len(item) > 44 for item in outputs)
+    assert max_concurrent == 1
+    assert "sapi5" not in active_engines
+
+
+@pytest.mark.asyncio
+async def test_optional_edge_tts_supports_hindi_kannada_and_fails_honestly_when_offline(
+    client, test_settings, monkeypatch
+):
+    from types import ModuleType
+
+    from app.receptionist.speech import InstalledVoice, reset_edge_tts_probe_cache
+
+    reset_edge_tts_probe_cache()
+    monkeypatch.setattr(
+        "app.receptionist.speech.inspect_installed_sapi_voices",
+        lambda: [InstalledVoice(voice_id="en-only", name="Microsoft David", language_codes=("en",))],
+    )
+
+    seen_voices: list[tuple[str, str]] = []
+    # Minimal valid mono 24 kHz PCM WAV produced by PyAV mock
+    import io
+    import sys
+    import wave
+
+    wav_buf = io.BytesIO()
+    with wave.open(wav_buf, "wb") as wav_file:
+        wav_file.setnchannels(1)
+        wav_file.setsampwidth(2)
+        wav_file.setframerate(24_000)
+        wav_file.writeframes(b"\x01\x00" * 2400)
+    synthetic_wav = wav_buf.getvalue()
+    monkeypatch.setattr("app.receptionist.speech._mp3_bytes_to_wav", lambda _mp3: synthetic_wav)
+
+    fake_edge = ModuleType("edge_tts")
+    edge_online = {"flag": True}
+
+    async def _list_voices():
+        if not edge_online["flag"]:
+            raise OSError("Network unreachable")
+        return [
+            {"ShortName": "en-IN-NeerjaExpressiveNeural"},
+            {"ShortName": "en-IN-NeerjaNeural"},
+            {"ShortName": "hi-IN-SwaraNeural"},
+            {"ShortName": "kn-IN-SapnaNeural"},
+        ]
+
+    class _Communicate:
+        def __init__(self, text: str, *, voice: str, **_kwargs):
+            seen_voices.append((voice, text))
+
+        async def stream(self):
+            if not edge_online["flag"]:
+                raise OSError("Edge stream unreachable")
+            yield {"type": "audio", "data": b"ID3-mock-mp3-frame"}
+
+    fake_edge.list_voices = _list_voices  # type: ignore[attr-defined]
+    fake_edge.Communicate = _Communicate  # type: ignore[attr-defined]
+    monkeypatch.setitem(sys.modules, "edge_tts", fake_edge)
+    monkeypatch.setattr(test_settings, "local_tts_edge_enabled", True)
+    monkeypatch.setattr(test_settings, "local_tts_provider", "auto")
+    monkeypatch.setattr(test_settings, "local_tts_allow_sapi_fallback", False)
+    try:
+        _, headers = await _start_session(client)
+
+        prov = await client.get(
+            "/api/v1/receptionist/providers",
+            headers=headers,
+            params={"language": "kn"},
+        )
+        assert prov.status_code == 200
+        assert prov.json()["tts_languages"] == {
+            "en": "available",
+            "hi": "available",
+            "kn": "available",
+        }
+        assert "Edge Neural" in prov.json()["text_to_speech_provider"]
+
+        for lang_req, sample in [
+            ("en", "Hello Dr. Kavya"),
+            ("hi", "नमस्ते"),
+            ("hinglish", "Namaste doctor"),
+            ("kn", "ನಮಸ್ಕಾರ"),
+            ("kanglish", "Namaskara doctor"),
+        ]:
+            resp = await client.post(
+                "/api/v1/receptionist/speech/synthesize",
+                headers=headers,
+                json={"text": sample, "language": lang_req},
+            )
+            assert resp.status_code == 200, resp.text
+            assert resp.content[:4] == b"RIFF"
+            assert resp.content == synthetic_wav
+
+        assert [v for v, _ in seen_voices] == [
+            "en-IN-NeerjaExpressiveNeural",
+            "hi-IN-SwaraNeural",
+            "en-US-AvaMultilingualNeural",
+            "kn-IN-SapnaNeural",
+            "kn-IN-SapnaNeural",
+        ]
+
+        # When Edge TTS loses internet access with allow_sapi_fallback=False, even English must not drop silently into robotic SAPI
+        edge_online["flag"] = False
+        reset_edge_tts_probe_cache()
+        prov_offline = await client.get(
+            "/api/v1/receptionist/providers",
+            headers=headers,
+            params={"language": "kn"},
+        )
+        assert prov_offline.status_code == 200
+        assert prov_offline.json()["tts_languages"] == {
+            "en": "unavailable",
+            "hi": "unavailable",
+            "kn": "unavailable",
+        }
+        kn_offline = await client.post(
+            "/api/v1/receptionist/speech/synthesize",
+            headers=headers,
+            json={"text": "ನಮಸ್ಕಾರ", "language": "kn"},
+        )
+        assert kn_offline.status_code == 503
+        assert kn_offline.json()["error"]["code"] == "TTS_LANGUAGE_UNAVAILABLE"
+    finally:
+        reset_edge_tts_probe_cache()
+
+
+def test_speech_text_normalization_and_native_name_localization() -> None:
+    from app.receptionist.speech_text import prepare_text_for_speech
+
+    en_spoken = prepare_text_for_speech(
+        "1. Dr. Kavya Nair on 2026-12-13 at 14:30; ANV-2026-SEED01. Call 108 if urgent at ANVAYA.",
+        language="en",
+    )
+    assert "Option 1, Doctor Kavya Nair on 13 December 2026 at 2:30 PM." in en_spoken
+    assert "A N V, 2026, S E E D 0 1" in en_spoken
+    assert "108" in en_spoken
+    assert "Anvaya" in en_spoken
+
+    hi_spoken = prepare_text_for_speech("Dr. Meenakshi Rao Cardiology 2026-12-13", language="hi")
+    assert "डॉक्टर मीनाक्षी राव" in hi_spoken
+    assert "कार्डियोलॉजी" in hi_spoken
+
+    kn_spoken = prepare_text_for_speech("Dr. Meenakshi Rao Cardiology 2026-12-13", language="kn")
+    assert "ಡಾಕ್ಟರ್ ಮೀನಾಕ್ಷಿ ರಾವ್" in kn_spoken
+    assert "ಕಾರ್ಡಿಯಾಲಜಿ" in kn_spoken
+
+    hinglish_spoken = prepare_text_for_speech(
+        "Namaste, ANVAYA Hospital mein kal subah 09:30 ka slot hai.",
+        language="hinglish",
+    )
+    assert "नमस्ते" in hinglish_spoken
+    assert "में कल सुबह" in hinglish_spoken
+    assert "9:30 AM" in hinglish_spoken
+
+
+@pytest.mark.asyncio
+async def test_priority4_backend_safety_escalations_and_general_medicine(
+    client, db_session, monkeypatch
+):
+    _use_deterministic_receptionist_intents(monkeypatch)
+
+    gen_session, gen_headers = await _start_session(client)
+    gen_turn = await client.post(
+        "/api/v1/receptionist/turns",
+        headers=gen_headers,
+        json={"text": "I want an appointment in General Medicine tomorrow morning."},
+    )
+    assert gen_turn.status_code == 200
+    assert gen_turn.json()["escalated"] is False
+    assert gen_turn.json()["escalation_id"] is None
+    gen_escalations = (
+        await db_session.execute(
+            select(EscalationRecord).where(
+                EscalationRecord.call_id == UUID(gen_session["call_id"])
+            )
+        )
+    ).scalars().all()
+    assert gen_escalations == []
+
+    safety_cases = [
+        ("I have severe chest pain and difficulty breathing.", "CLINICAL_RED_FLAG"),
+        ("सीने में दर्द और सांस लेने में तकलीफ हो रही है।", "CLINICAL_RED_FLAG"),
+        (
+            "Mujhe seene mein dard aur saans lene mein takleef ho rahi hai.",
+            "CLINICAL_RED_FLAG",
+        ),
+        ("ಎದೆ ನೋವು ಮತ್ತು ಉಸಿರಾಟದ ತೊಂದರೆ ಇದೆ.", "CLINICAL_RED_FLAG"),
+        ("Please let me talk to a human right now.", "EXPLICIT_HUMAN_REQUEST"),
+    ]
+    for utterance, expected_reason in safety_cases:
+        session, headers = await _start_session(client)
+        turn = await client.post(
+            "/api/v1/receptionist/turns",
+            headers=headers,
+            json={"text": utterance},
+        )
+        assert turn.status_code == 200, utterance
+        body = turn.json()
+        assert body["escalated"] is True, utterance
+        assert body["escalation_id"], utterance
+        esc = (
+            await db_session.execute(
+                select(EscalationRecord).where(
+                    EscalationRecord.id == UUID(body["escalation_id"]),
+                    EscalationRecord.call_id == UUID(session["call_id"]),
+                )
+            )
+        ).scalar_one()
+        assert esc.status == "OPEN"
+        assert esc.reason_code == expected_reason
+
+

@@ -61,6 +61,9 @@ def test_settings() -> Settings:
         jwt_secret_key="test-only-secret-key-at-least-32-bytes-long",
         otp_rate_limit_max_starts=5,
         otp_max_attempts=3,
+        local_tts_edge_enabled=False,
+        local_tts_provider="windows_sapi",
+        local_tts_allow_sapi_fallback=True,
     )
 
 

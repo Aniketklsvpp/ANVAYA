@@ -222,3 +222,35 @@ def test_kannada_kanglish_offline_safety_and_localized_responses() -> None:
     assert kn_human.topic == ConversationTopic.HUMAN_ESCALATION
     assert "ರಿಸೆಪ್ಷನ್" in kn_human.reply_text
 
+
+def test_general_medicine_department_allowed_while_medication_and_emergency_blocked() -> None:
+    from anvaya_voice.backend import MockBackendClient
+
+    backend = MockBackendClient()
+
+    # General & Internal Medicine department booking/enquiry must NOT falsely escalate
+    for benign in (
+        "I want an appointment in General Medicine tomorrow at 10 AM.",
+        "Which floor is Internal Medicine OPD located on?",
+    ):
+        ctx = ConversationContext(session_id="s-genmed")
+        mgr = ConversationManager(llm=MockLLMProvider(), context=ctx, backend=backend)
+        res = asyncio.run(mgr.handle_user_utterance(benign))
+        assert res.medical_safety_triggered is False, benign
+        assert res.escalate_to_human is False, benign
+        assert res.topic != ConversationTopic.MEDICAL_SAFETY_DEFLECTION, benign
+
+    # Genuine medication, dosage, and combined General Medicine + dosage enquiries remain blocked
+    for unsafe_query in (
+        "What medicine dosage should I take for fever?",
+        "Please prescribe a medicine after visiting General Medicine.",
+        "Which tablet should I take for stomach pain?",
+        "I have severe chest pain and difficulty breathing.",
+    ):
+        ctx = ConversationContext(session_id="s-med-unsafe")
+        mgr = ConversationManager(llm=MockLLMProvider(), context=ctx, backend=backend)
+        res = asyncio.run(mgr.handle_user_utterance(unsafe_query))
+        assert res.medical_safety_triggered is True, unsafe_query
+        assert res.escalate_to_human is True, unsafe_query
+        assert res.topic == ConversationTopic.MEDICAL_SAFETY_DEFLECTION, unsafe_query
+

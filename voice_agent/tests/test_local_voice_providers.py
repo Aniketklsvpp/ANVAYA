@@ -540,3 +540,116 @@ def test_google_livekit_stt_is_configured_for_all_supported_indian_languages(
     _build_livekit_stt(SpeechConfig(), "google")
 
     assert configured["languages"] == ["en-IN", "hi-IN", "kn-IN"]
+
+
+@pytest.mark.skipif(os.name != "nt", reason="Windows SAPI COM STA concurrency is Windows-specific.")
+def test_windows_sapi_concurrent_synthesis_and_recovery_after_failure() -> None:
+    from anvaya_voice.providers.tts import UnsupportedTTSLanguageError, WindowsSapiTTSProvider
+
+    provider = WindowsSapiTTSProvider(default_language="en", timeout_seconds=15.0)
+
+    async def _run() -> None:
+        # 1. Unsupported language fails immediately without poisoning STA worker
+        with pytest.raises(UnsupportedTTSLanguageError):
+            async for _ in provider.synthesize("ನಮಸ್ಕಾರ", language="kn"):
+                pass
+
+        # 2. Concurrent English SAPI syntheses serialize safely on COM STA thread
+        async def _synth_one(idx: int) -> int:
+            chunks = [c async for c in provider.synthesize(f"Slot {idx} ready", language="en")]
+            assert len(chunks) == 1
+            assert chunks[0].audio_bytes[:4] == b"RIFF"
+            return len(chunks[0].audio_bytes)
+
+        sizes = await asyncio.gather(*(_synth_one(i) for i in range(3)))
+        assert all(size > 44 for size in sizes)
+        await provider.aclose()
+
+    asyncio.run(asyncio.wait_for(_run(), timeout=20.0))
+
+
+def test_edge_tts_provider_supports_en_hi_kn_hinglish_and_handles_timeout_cancellation(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from types import ModuleType
+
+    from anvaya_voice.providers import tts as tts_module
+    from anvaya_voice.providers.tts import EdgeTTSProvider
+
+    seen_voices: list[tuple[str, str]] = []
+    synthetic_wav = _wav_bytes()
+    monkeypatch.setattr(tts_module, "_mp3_bytes_to_wav", lambda _mp3: (synthetic_wav, 24_000))
+
+    mode = {"behavior": "ok"}
+
+    class _Communicate:
+        def __init__(self, text: str, *, voice: str, **_kwargs):
+            seen_voices.append((voice, text))
+
+        async def stream(self):
+            if mode["behavior"] == "hang":
+                await asyncio.sleep(5.0)
+            elif mode["behavior"] == "error":
+                raise OSError("network disconnected")
+            yield {"type": "audio", "data": b"ID3-mock-mp3"}
+
+    fake_edge = ModuleType("edge_tts")
+    fake_edge.Communicate = _Communicate  # type: ignore[attr-defined]
+    monkeypatch.setitem(sys.modules, "edge_tts", fake_edge)
+
+    provider = EdgeTTSProvider(default_language="en", timeout_seconds=1.5)
+    assert provider.is_live_service is True
+
+    async def _verify() -> None:
+        for lang, expected_voice, phrase in [
+            ("en", "en-IN-NeerjaExpressiveNeural", "Hello patient"),
+            ("hi", "hi-IN-SwaraNeural", "नमस्ते"),
+            ("hinglish", "en-US-AvaMultilingualNeural", "Kal morning slot"),
+            ("kn", "kn-IN-SapnaNeural", "ನಮಸ್ಕಾರ"),
+        ]:
+            chunks = [c async for c in provider.synthesize(phrase, language=lang)]
+            assert len(chunks) == 1
+            assert chunks[0].audio_bytes[:4] == b"RIFF"
+            assert chunks[0].sample_rate_hz == 24_000
+            assert seen_voices[-1][0] == expected_voice
+
+        assert [v for v, _ in seen_voices] == [
+            "en-IN-NeerjaExpressiveNeural",
+            "hi-IN-SwaraNeural",
+            "en-US-AvaMultilingualNeural",
+            "kn-IN-SapnaNeural",
+        ]
+
+        # Multi-sentence turns stream incrementally for faster first-audio and cleaner barge-in
+        multi_chunks = [
+            c
+            async for c in provider.synthesize(
+                "Good morning, welcome to ANVAYA Hospital. Dr. Kavya has a slot on 2026-12-13 at 14:30. Would you like to confirm?",
+                language="en",
+            )
+        ]
+        assert len(multi_chunks) >= 2
+        assert "Doctor Kavya" in multi_chunks[1].text_spoken
+        assert "13 December 2026" in multi_chunks[1].text_spoken
+        assert "2:30 PM" in multi_chunks[1].text_spoken
+
+        mode["behavior"] = "hang"
+        with pytest.raises(TimeoutError, match="timed out"):
+            async for _ in provider.synthesize("Timeout check", language="hi"):
+                pass
+
+        mode["behavior"] = "error"
+        with pytest.raises(RuntimeError, match="Edge neural TTS failed"):
+            async for _ in provider.synthesize("Offline check", language="kn"):
+                pass
+
+        await provider.aclose()
+
+    asyncio.run(_verify())
+
+
+def test_azure_speech_provider_fails_closed_without_credentials() -> None:
+    from anvaya_voice.providers.tts import AzureSpeechTTSProvider
+
+    with pytest.raises(ConfigurationError, match="AZURE_SPEECH_KEY"):
+        AzureSpeechTTSProvider(speech_key="", speech_region="")

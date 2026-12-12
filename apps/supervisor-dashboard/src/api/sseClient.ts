@@ -27,6 +27,7 @@ const VALID_CONTRACT_EVENTS = new Set<ContractRealtimeEventType>([
   "safety.flagged",
   "escalation.created",
   "escalation.resolved",
+  "escalation.transfer_updated",
   "appointment.booked",
   "appointment.rescheduled",
   "appointment.cancelled",

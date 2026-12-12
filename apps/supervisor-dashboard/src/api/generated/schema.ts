@@ -1386,19 +1386,25 @@ export interface components {
         };
         StartCallRequest: {
             /**
-             * @description LiveKit room/SIP call identifier
+             * @description Primary LiveKit room or SIP call identifier
              * @example lk-room-982341
              */
             external_call_sid: string;
+            /** @description Provider CallSid for webhook-to-worker correlation */
+            provider_call_sid?: string | null;
+            /** @description SIP Call-ID header for SIP-to-LiveKit correlation */
+            sip_call_id?: string | null;
+            /** @description LiveKit room name for inbound room correlation */
+            livekit_room_name?: string | null;
             /** @enum {string} */
             channel: "PSTN" | "WEBRTC" | "WHATSAPP_VOICE";
             /**
              * @description Unverified caller line ID metadata ONLY (never treated as verification)
              * @example +919876543210
              */
-            caller_number?: string;
+            caller_number?: string | null;
             /** @example +918040001100 */
-            dialed_number?: string;
+            dialed_number?: string | null;
             /**
              * @default en
              * @example en
@@ -2132,6 +2138,8 @@ export interface components {
         };
         TelephonyReadinessResponse: {
             telephony_provider: string;
+            telephony_enabled?: boolean;
+            livekit_sip_inbound_enabled?: boolean;
             local_voice_worker_ready: boolean;
             livekit_connectivity_ready: boolean;
             sip_trunk_ready: boolean;
@@ -2139,6 +2147,9 @@ export interface components {
             human_transfer_ready: boolean;
             pstn_operational: boolean;
             fallback_did_configured: boolean;
+            capabilities?: {
+                [key: string]: boolean;
+            };
             detail: string;
         };
         InboundTelephonyWebhookRequest: {
@@ -2146,12 +2157,15 @@ export interface components {
             /** @default livekit_sip */
             provider_name: string;
             external_call_sid: string;
+            provider_call_sid?: string | null;
+            sip_call_id?: string | null;
+            livekit_room_name?: string | null;
             event_type: string;
             dialed_number: string;
             caller_number?: string | null;
             /** @default en */
             language: string;
-            timestamp_epoch?: number | null;
+            timestamp_epoch: number;
             metadata?: {
                 [key: string]: string;
             };
@@ -2282,7 +2296,7 @@ export interface components {
             items: components["schemas"]["AuditLogEntry"][];
         };
         /** @enum {string} */
-        RealtimeEventType: "call.started" | "call.ended" | "patient.verified" | "journey.transitioned" | "safety.flagged" | "escalation.created" | "escalation.resolved" | "appointment.booked" | "appointment.rescheduled" | "appointment.cancelled" | "queue.updated";
+        RealtimeEventType: "call.started" | "call.ended" | "patient.verified" | "journey.transitioned" | "safety.flagged" | "escalation.created" | "escalation.resolved" | "escalation.transfer_updated" | "appointment.booked" | "appointment.rescheduled" | "appointment.cancelled" | "queue.updated";
         RealtimeEvent: {
             /** @example evt_01JXYZ9988 */
             event_id: string;
@@ -2499,6 +2513,15 @@ export interface operations {
             };
         };
         responses: {
+            /** @description Correlated existing active call session attached idempotently */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CallSessionResponse"];
+                };
+            };
             /** @description Call session created */
             201: {
                 headers: {
@@ -2510,6 +2533,7 @@ export interface operations {
             };
             400: components["responses"]["BadRequestError"];
             401: components["responses"]["UnauthorizedError"];
+            409: components["responses"]["ConflictError"];
             422: components["responses"]["ValidationError"];
         };
     };

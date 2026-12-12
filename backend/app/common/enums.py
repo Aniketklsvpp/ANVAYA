@@ -215,6 +215,7 @@ class RealtimeEventType(StrEnum):
     SAFETY_FLAGGED = "safety.flagged"
     ESCALATION_CREATED = "escalation.created"
     ESCALATION_RESOLVED = "escalation.resolved"
+    TRANSFER_STATUS_UPDATED = "escalation.transfer_updated"
     APPOINTMENT_BOOKED = "appointment.booked"
     APPOINTMENT_RESCHEDULED = "appointment.rescheduled"
     APPOINTMENT_CANCELLED = "appointment.cancelled"

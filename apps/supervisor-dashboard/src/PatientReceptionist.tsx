@@ -369,7 +369,7 @@ export function PatientReceptionist() {
         session_language?: string;
       }>("/receptionist/turns", {
         method: "POST",
-        body: JSON.stringify({ text, language }),
+        body: JSON.stringify({ text, language: baseLanguageOf(language) }),
       });
       if (result.session_language) {
         const nextBase = baseLanguageOf(normalizeLanguageCode(result.session_language));
@@ -852,6 +852,11 @@ export function PatientReceptionist() {
               <span className="editorial-italic">Welcome to</span>{" "}
               ANVA<span className="brand-wordmark-coral">YA</span> Hospital Reception
             </h1>
+            <p>
+              Speak or type in English, Hindi, Kannada, Hinglish, or Kanglish. Verify your identity
+              by OTP or new-patient registration before booking, or request hospital staff anytime.
+              ANVAYA never diagnoses or prescribes treatment.
+            </p>
           </div>
           <div className="patient-intro-controls">
             <label className="patient-lang-label">

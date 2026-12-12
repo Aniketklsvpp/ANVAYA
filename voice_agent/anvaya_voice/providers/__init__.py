@@ -22,7 +22,9 @@ from anvaya_voice.providers.stt import (
     MockSTTProvider,
 )
 from anvaya_voice.providers.tts import (
+    AzureSpeechTTSProvider,
     CartesiaTTSProvider,
+    EdgeTTSProvider,
     ElevenLabsTTSProvider,
     GoogleTTSProvider,
     MockTTSProvider,
@@ -44,7 +46,9 @@ __all__ = [
     "FasterWhisperSTTProvider",
     "GoogleSTTProvider",
     "MockSTTProvider",
+    "AzureSpeechTTSProvider",
     "CartesiaTTSProvider",
+    "EdgeTTSProvider",
     "ElevenLabsTTSProvider",
     "GoogleTTSProvider",
     "MockTTSProvider",

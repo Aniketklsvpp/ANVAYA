@@ -61,9 +61,10 @@ from app.receptionist.session import (
 )
 from app.receptionist.speech import (
     UnsupportedTTSLanguageError,
-    get_tts_language_availability,
+    get_tts_capabilities_async,
     normalize_stt_language_hint,
     synthesize_local_speech,
+    synthesize_speech_async,
     transcribe_local_audio,
     validate_audio_extension,
 )
@@ -431,6 +432,7 @@ async def _apply_patient_language_preference(
 async def update_session_language(
     payload: ReceptionLanguageUpdateRequest,
     session: ReceptionSession = Depends(require_reception_session),
+    settings: Settings = Depends(get_settings),
     db: AsyncSession = Depends(get_db_session),
 ) -> ReceptionLanguageUpdateResponse:
     """Switch active session language and persist CallSession.language without resetting context."""
@@ -443,7 +445,7 @@ async def update_session_language(
         base_language=base_lang,
         call_language=call_lang,
     )
-    tts_map = get_tts_language_availability()
+    tts_map, _ = await get_tts_capabilities_async(settings=settings)
     tts_ok = bool(tts_map.get(base_lang, False))
     msg = (
         f"Language switched to '{call_lang}'. Existing session context is preserved."
@@ -488,7 +490,7 @@ async def get_provider_status(
     except (httpx.HTTPError, ValueError, TypeError):
         ollama_available = False
 
-    tts_avail = get_tts_language_availability()
+    tts_avail, tts_provider_label = await get_tts_capabilities_async(settings=settings)
     tts_languages: dict[str, Literal["available", "unavailable"]] = {
         lang: ("available" if is_ok else "unavailable")
         for lang, is_ok in tts_avail.items()
@@ -503,7 +505,7 @@ async def get_provider_status(
         ),
         speech_to_text_model=settings.local_stt_model,
         text_to_speech="available" if active_tts_ok else "unavailable",
-        text_to_speech_provider="Windows SAPI",
+        text_to_speech_provider=tts_provider_label,
         active_language=base_lang,
         tts_languages=tts_languages,
         fallback="Typed conversation and deterministic intent rules remain available.",
@@ -587,7 +589,7 @@ def _localized_reply(lang: str, key: str, **fmt: str) -> str:
                 "यदि यह आपात स्थिति हो सकती है, तो तुरंत 108 पर कॉल करें।"
             ),
             "clarify_language": (
-                "कृपया बताएं कि आप किस भाषा में बात करना पसंद करेंगे: English, हिंदी (Hindi), या ಕನ್ನಡಿಗ (Kannada)?"
+                "कृपया बताएं कि आप किस भाषा में बात करना पसंद करेंगे: English, हिंदी (Hindi), या ಕನ್ನಡ (Kannada)?"
             ),
             "need_verify": (
                 "स्लॉट की उपलब्धता देखने और अपॉइंटमेंट बुक करने से पहले, कृपया रिटर्निंग पेशेंट वेरिफिकेशन "
@@ -2195,19 +2197,25 @@ async def transcribe_speech(
 async def synthesize_speech(
     payload: SpeechSynthesisRequest,
     session: ReceptionSession = Depends(require_reception_session),
+    settings: Settings = Depends(get_settings),
 ) -> Response:
     try:
-        base_lang = normalize_base_language(payload.language or session.language)
+        call_lang = normalize_call_language(payload.language or session.call_language)
     except ValueError as exc:
         raise AppError(status.HTTP_422_UNPROCESSABLE_CONTENT, "VALIDATION_ERROR", str(exc)) from exc
 
     try:
-        audio_bytes = await run_in_threadpool(
-            synthesize_local_speech,
+        audio_bytes, _voice_used = await synthesize_speech_async(
             payload.text,
-            language=base_lang,
+            language=call_lang,
+            settings=settings,
+            local_synthesizer=synthesize_local_speech,
         )
     except UnsupportedTTSLanguageError as exc:
+        logger.info(
+            "tts_language_unavailable",
+            extra={"extra_fields": {"language": call_lang, "reason": type(exc).__name__}},
+        )
         raise AppError(
             status.HTTP_503_SERVICE_UNAVAILABLE,
             "TTS_LANGUAGE_UNAVAILABLE",
@@ -2218,7 +2226,7 @@ async def synthesize_speech(
         raise AppError(
             status.HTTP_503_SERVICE_UNAVAILABLE,
             "TTS_UNAVAILABLE",
-            "Local speech output is unavailable. The written response is still available.",
+            "Speech output is unavailable. The written response is still available.",
         ) from exc
     return Response(content=audio_bytes, media_type="audio/wav")
 

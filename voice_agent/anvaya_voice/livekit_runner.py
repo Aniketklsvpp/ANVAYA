@@ -381,11 +381,17 @@ def resolve_livekit_pipeline_spec(config: VoiceAgentConfig) -> LiveKitPipelineSp
         raise ConfigurationError("ELEVENLABS_API_KEY is required when ANVAYA_TTS_PROVIDER=elevenlabs.")
     if tts == "google" and not config.speech.google_credentials_path:
         raise ConfigurationError("GOOGLE_APPLICATION_CREDENTIALS is required when ANVAYA_TTS_PROVIDER=google.")
-    if tts not in {"cartesia", "elevenlabs", "google", "windows_sapi"}:
+    if tts in {"azure", "azure_speech"} and (
+        not config.speech.azure_speech_key or not config.speech.azure_speech_region
+    ):
+        raise ConfigurationError(
+            "AZURE_SPEECH_KEY and AZURE_SPEECH_REGION are required when ANVAYA_TTS_PROVIDER=azure_speech."
+        )
+    if tts not in {"cartesia", "elevenlabs", "google", "azure", "azure_speech", "windows_sapi", "edge_tts"}:
         if tts == "mock":
             raise ConfigurationError(
                 "ANVAYA_TTS_PROVIDER=mock cannot be used for live LiveKit audio rooms. "
-                "Configure 'cartesia', 'elevenlabs', 'google', or 'windows_sapi'."
+                "Configure 'cartesia', 'elevenlabs', 'google', 'azure_speech', 'windows_sapi', or 'edge_tts'."
             )
         raise ConfigurationError(f"Unsupported LiveKit TTS provider: {tts!r}")
 
@@ -621,6 +627,9 @@ def run_livekit_worker(config: VoiceAgentConfig | None = None) -> None:
                 external_call_sid=telephony.external_call_sid,
                 dialed_number=telephony.dialed_number or "",
                 caller_number=telephony.caller_number,
+                provider_call_sid=telephony.provider_call_sid,
+                sip_call_id=telephony.sip_call_id,
+                livekit_room_name=telephony.livekit_room_name or str(ctx.room.name),
             )
             if not init_res.accepted:
                 log_event(
@@ -704,6 +713,14 @@ def _build_livekit_tts(config: VoiceAgentConfig, provider: str):
             config.speech.local_tts_language,
         )
         return LiveKitWindowsSapiTTS(config.speech)
+    if provider == "edge_tts":
+        from anvaya_voice.providers.livekit_local import LiveKitEdgeTTS
+
+        logger.info(
+            "livekit_edge_tts_configured language=%s",
+            config.speech.local_tts_language,
+        )
+        return LiveKitEdgeTTS(config.speech)
     if provider == "cartesia":
         from livekit.plugins import cartesia as lk_cartesia
 
@@ -716,6 +733,10 @@ def _build_livekit_tts(config: VoiceAgentConfig, provider: str):
         from livekit.plugins import google as lk_google
 
         return lk_google.TTS(language="en-IN")
+    if provider in {"azure", "azure_speech"}:
+        raise ConfigurationError(
+            "Azure AI Speech LiveKit plugin is not bundled in this environment without Azure SDK credentials."
+        )
     raise ConfigurationError(f"Unsupported LiveKit TTS provider: {provider!r}")
 
 

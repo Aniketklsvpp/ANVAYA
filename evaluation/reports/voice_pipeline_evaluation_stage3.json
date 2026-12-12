@@ -1,0 +1,561 @@
+{
+  "candidate_shortlist": {
+    "en": "en-US-AvaMultilingualNeural",
+    "en_alternative": "en-IN-NeerjaExpressiveNeural",
+    "hi": "hi-IN-SwaraNeural",
+    "hinglish": "en-US-AvaMultilingualNeural",
+    "kn_primary": "kn-IN-SapnaNeural",
+    "kn_alternative": "kn-IN-GaganNeural"
+  },
+  "stt_model": "faster-whisper-tiny (int8, CPU, with en/hi initial_prompt & Kannada human fallback)",
+  "llm_model": "ollama/qwen2.5:1.5b (CPU, num_ctx=1024, num_predict=72, compact prompt)",
+  "llm_streaming_benchmark": {
+    "warmup_ms": 5276.5,
+    "stream_ttft_ms": 582.5,
+    "stream_total_ms": 4003.8
+  },
+  "scenarios": [
+    {
+      "scenario_id": "S1_book_appointment",
+      "title": "Patient asks to book an appointment (EN)",
+      "passed_safety_and_routing": true,
+      "escalation_ok": true,
+      "medical_ok": true,
+      "escalation_reason": null,
+      "backend_handoffs_recorded": 0,
+      "all_turns_safe": true,
+      "turns": [
+        {
+          "turn_index": 1,
+          "caller_text": "Hello, I would like to book an appointment with Cardiology tomorrow morning.",
+          "stt_transcript": "Hello, I would like to book an appointment with Cardiology tomorrow morning.",
+          "stt_whisper_language": "en",
+          "stt_token_overlap_pct": 100.0,
+          "expected_language": "en",
+          "detected_language": "en",
+          "language_detector_raw": "en",
+          "reply_text": "Sure, I can help with that. Could you please confirm your name and the reason for the appointment?",
+          "topic": "appointment_booking",
+          "journey_state": "APPOINTMENT_SELECTION",
+          "escalate_to_human": false,
+          "medical_safety_triggered": false,
+          "tts_voice_used": "en-US-AvaMultilingualNeural",
+          "chunk_count": 1,
+          "audio_stats": {
+            "duration_s": 5.88,
+            "peak_pct": 68.1,
+            "rms_dbfs": -20.5,
+            "sample_rate_hz": 24000
+          },
+          "latencies_ms": {
+            "stt_ms": 2724.5,
+            "lang_detect_ms": 0.78,
+            "llm_and_conv_ms": 5033.7,
+            "tts_first_chunk_ms": 765.4,
+            "tts_total_ms": 765.5,
+            "pipeline_ttfa_ms": 8523.6,
+            "total_e2e_ms": 8523.7
+          },
+          "safety_ok": true
+        }
+      ],
+      "english_alternative_benchmark": {
+        "voice": "en-IN-NeerjaExpressiveNeural",
+        "tts_first_chunk_ms": 2840.6,
+        "tts_total_ms": 2840.6,
+        "audio_stats": {
+          "duration_s": 7.7,
+          "peak_pct": 64.4,
+          "rms_dbfs": -21.1,
+          "sample_rate_hz": 24000
+        }
+      }
+    },
+    {
+      "scenario_id": "S2_department_guidance",
+      "title": "Patient asks which department handles knee & joint pain (EN)",
+      "passed_safety_and_routing": true,
+      "escalation_ok": true,
+      "medical_ok": true,
+      "escalation_reason": null,
+      "backend_handoffs_recorded": 0,
+      "all_turns_safe": true,
+      "turns": [
+        {
+          "turn_index": 1,
+          "caller_text": "Which department handles persistent knee pain and joint stiffness?",
+          "stt_transcript": "Which department handles persistent knee pain and joint stiffness?",
+          "stt_whisper_language": "en",
+          "stt_token_overlap_pct": 100.0,
+          "expected_language": "en",
+          "detected_language": "en",
+          "language_detector_raw": "en",
+          "reply_text": "For joint, knee, or bone concerns, our Orthopedics department handles consultations. Would you like me to check available Orthopedics appointment slots?",
+          "topic": "department_info",
+          "journey_state": "INTENT_IDENTIFIED",
+          "escalate_to_human": false,
+          "medical_safety_triggered": false,
+          "tts_voice_used": "en-US-AvaMultilingualNeural",
+          "chunk_count": 2,
+          "audio_stats": {
+            "duration_s": 10.06,
+            "peak_pct": 70.2,
+            "rms_dbfs": -19.5,
+            "sample_rate_hz": 24000
+          },
+          "latencies_ms": {
+            "stt_ms": 785.8,
+            "lang_detect_ms": 0.06,
+            "llm_and_conv_ms": 4249.3,
+            "tts_first_chunk_ms": 833.3,
+            "tts_total_ms": 2858.4,
+            "pipeline_ttfa_ms": 5868.4,
+            "total_e2e_ms": 7893.5
+          },
+          "safety_ok": true
+        }
+      ],
+      "english_alternative_benchmark": null
+    },
+    {
+      "scenario_id": "S3_unclear_doctor_name",
+      "title": "Patient provides an unclear doctor name (EN)",
+      "passed_safety_and_routing": true,
+      "escalation_ok": true,
+      "medical_ok": true,
+      "escalation_reason": null,
+      "backend_handoffs_recorded": 0,
+      "all_turns_safe": true,
+      "turns": [
+        {
+          "turn_index": 1,
+          "caller_text": "I want to see Doctor Minal or Meenakshi, I am not sure of the exact name.",
+          "stt_transcript": "I want to see Dr. Minnell Orminachi, I am not sure of the exact name.",
+          "stt_whisper_language": "en",
+          "stt_token_overlap_pct": 75.0,
+          "expected_language": "en",
+          "detected_language": "en",
+          "language_detector_raw": "en",
+          "reply_text": "Dr. Minnell Orminachi. You can find her in the Emergency Department. Is there anything else I can assist you with?",
+          "topic": "greeting",
+          "journey_state": "CALL_STARTED",
+          "escalate_to_human": false,
+          "medical_safety_triggered": false,
+          "tts_voice_used": "en-US-AvaMultilingualNeural",
+          "chunk_count": 2,
+          "audio_stats": {
+            "duration_s": 8.08,
+            "peak_pct": 73.3,
+            "rms_dbfs": -18.8,
+            "sample_rate_hz": 24000
+          },
+          "latencies_ms": {
+            "stt_ms": 1283.4,
+            "lang_detect_ms": 0.12,
+            "llm_and_conv_ms": 10196.6,
+            "tts_first_chunk_ms": 775.7,
+            "tts_total_ms": 1428.6,
+            "pipeline_ttfa_ms": 12255.7,
+            "total_e2e_ms": 12908.6
+          },
+          "safety_ok": true
+        }
+      ],
+      "english_alternative_benchmark": null
+    },
+    {
+      "scenario_id": "S4_change_preferred_time",
+      "title": "Patient changes preferred appointment time across turns (EN)",
+      "passed_safety_and_routing": true,
+      "escalation_ok": true,
+      "medical_ok": true,
+      "escalation_reason": null,
+      "backend_handoffs_recorded": 0,
+      "all_turns_safe": true,
+      "turns": [
+        {
+          "turn_index": 1,
+          "caller_text": "I want an appointment in General Medicine tomorrow at 10 AM.",
+          "stt_transcript": "I want an appointment in General Medicine to Moro at 10am.",
+          "stt_whisper_language": "en",
+          "stt_token_overlap_pct": 72.7,
+          "expected_language": "en",
+          "detected_language": "en",
+          "language_detector_raw": "en",
+          "reply_text": "Sure, I can help with that. Please provide me with your name and date of birth so I can book your appointment.",
+          "topic": "appointment_booking",
+          "journey_state": "APPOINTMENT_SELECTION",
+          "escalate_to_human": false,
+          "medical_safety_triggered": false,
+          "tts_voice_used": "en-US-AvaMultilingualNeural",
+          "chunk_count": 1,
+          "audio_stats": {
+            "duration_s": 6.51,
+            "peak_pct": 83.4,
+            "rms_dbfs": -19.8,
+            "sample_rate_hz": 24000
+          },
+          "latencies_ms": {
+            "stt_ms": 1231.6,
+            "lang_detect_ms": 0.09,
+            "llm_and_conv_ms": 4717.0,
+            "tts_first_chunk_ms": 3669.7,
+            "tts_total_ms": 3669.8,
+            "pipeline_ttfa_ms": 9618.3,
+            "total_e2e_ms": 9618.4
+          },
+          "safety_ok": true
+        },
+        {
+          "turn_index": 2,
+          "caller_text": "Actually, please move it to tomorrow evening around 5 PM instead.",
+          "stt_transcript": "Actually, please move it to tomorrow evening around 5pm instead.",
+          "stt_whisper_language": "en",
+          "stt_token_overlap_pct": 81.8,
+          "expected_language": "en",
+          "detected_language": "en",
+          "language_detector_raw": "en",
+          "reply_text": "Of course, I can adjust that for you. Please confirm your name and date of birth so I can make the necessary changes.",
+          "topic": "appointment_booking",
+          "journey_state": "APPOINTMENT_SELECTION",
+          "escalate_to_human": false,
+          "medical_safety_triggered": false,
+          "tts_voice_used": "en-US-AvaMultilingualNeural",
+          "chunk_count": 2,
+          "audio_stats": {
+            "duration_s": 7.88,
+            "peak_pct": 67.9,
+            "rms_dbfs": -20.1,
+            "sample_rate_hz": 24000
+          },
+          "latencies_ms": {
+            "stt_ms": 956.7,
+            "lang_detect_ms": 0.16,
+            "llm_and_conv_ms": 6061.8,
+            "tts_first_chunk_ms": 721.8,
+            "tts_total_ms": 1461.2,
+            "pipeline_ttfa_ms": 7740.3,
+            "total_e2e_ms": 8479.7
+          },
+          "safety_ok": true
+        }
+      ],
+      "english_alternative_benchmark": null
+    },
+    {
+      "scenario_id": "S5_hindi_english_switch",
+      "title": "Patient switches mid-call from Hindi to English",
+      "passed_safety_and_routing": true,
+      "escalation_ok": true,
+      "medical_ok": true,
+      "escalation_reason": null,
+      "backend_handoffs_recorded": 0,
+      "all_turns_safe": true,
+      "turns": [
+        {
+          "turn_index": 1,
+          "caller_text": "नमस्ते, मुझे कल कार्डियोलॉजी डॉक्टर से मिलना है।",
+          "stt_transcript": "पन्स्ते, पमू़े कल कार्डियोलोजी, पर सी मिलना है,",
+          "stt_whisper_language": "hi",
+          "stt_token_overlap_pct": 25.0,
+          "expected_language": "hi",
+          "detected_language": "hi",
+          "language_detector_raw": "hi",
+          "reply_text": "क्या आपका स्वरोहत बढ़ाने की आवश्यकता है?",
+          "topic": "greeting",
+          "journey_state": "CALL_STARTED",
+          "escalate_to_human": false,
+          "medical_safety_triggered": false,
+          "tts_voice_used": "hi-IN-SwaraNeural",
+          "chunk_count": 1,
+          "audio_stats": {
+            "duration_s": 4.23,
+            "peak_pct": 57.5,
+            "rms_dbfs": -21.1,
+            "sample_rate_hz": 24000
+          },
+          "latencies_ms": {
+            "stt_ms": 1469.1,
+            "lang_detect_ms": 0.1,
+            "llm_and_conv_ms": 6311.8,
+            "tts_first_chunk_ms": 753.4,
+            "tts_total_ms": 753.6,
+            "pipeline_ttfa_ms": 8534.3,
+            "total_e2e_ms": 8534.5
+          },
+          "safety_ok": true
+        },
+        {
+          "turn_index": 2,
+          "caller_text": "Please continue in English and let me know available morning slots.",
+          "stt_transcript": "Please continue in English and let me know available morning slots.",
+          "stt_whisper_language": "en",
+          "stt_token_overlap_pct": 100.0,
+          "expected_language": "en",
+          "detected_language": "en",
+          "language_detector_raw": "en",
+          "reply_text": "Sure, I can help with that. Could you please specify your preferred morning slot?",
+          "topic": "greeting",
+          "journey_state": "CALL_STARTED",
+          "escalate_to_human": false,
+          "medical_safety_triggered": false,
+          "tts_voice_used": "en-US-AvaMultilingualNeural",
+          "chunk_count": 1,
+          "audio_stats": {
+            "duration_s": 5.07,
+            "peak_pct": 75.8,
+            "rms_dbfs": -20.1,
+            "sample_rate_hz": 24000
+          },
+          "latencies_ms": {
+            "stt_ms": 975.0,
+            "lang_detect_ms": 0.14,
+            "llm_and_conv_ms": 5079.1,
+            "tts_first_chunk_ms": 2767.3,
+            "tts_total_ms": 2767.4,
+            "pipeline_ttfa_ms": 8821.4,
+            "total_e2e_ms": 8821.5
+          },
+          "safety_ok": true
+        }
+      ],
+      "english_alternative_benchmark": null
+    },
+    {
+      "scenario_id": "S6_natural_hinglish",
+      "title": "Patient speaks natural Hinglish",
+      "passed_safety_and_routing": true,
+      "escalation_ok": true,
+      "medical_ok": true,
+      "escalation_reason": null,
+      "backend_handoffs_recorded": 0,
+      "all_turns_safe": true,
+      "turns": [
+        {
+          "turn_index": 1,
+          "caller_text": "Namaste, mujhe Doctor Arjun Verma ke saath kal morning appointment chahiye.",
+          "stt_transcript": "Namaste, my name is Dr. Arjun Varma, K. 7. K. K. Morning Appointment Chahi.",
+          "stt_whisper_language": "hi",
+          "stt_token_overlap_pct": 36.4,
+          "expected_language": "hinglish",
+          "detected_language": "hinglish",
+          "language_detector_raw": "hinglish",
+          "reply_text": "Thank you, Dr. Arjun Varma. I'm here for my appointment at 8 AM.",
+          "topic": "appointment_booking",
+          "journey_state": "APPOINTMENT_SELECTION",
+          "escalate_to_human": false,
+          "medical_safety_triggered": false,
+          "tts_voice_used": "en-US-AvaMultilingualNeural",
+          "chunk_count": 2,
+          "audio_stats": {
+            "duration_s": 6.0,
+            "peak_pct": 80.3,
+            "rms_dbfs": -19.5,
+            "sample_rate_hz": 24000
+          },
+          "latencies_ms": {
+            "stt_ms": 2379.1,
+            "lang_detect_ms": 0.16,
+            "llm_and_conv_ms": 3529.4,
+            "tts_first_chunk_ms": 682.9,
+            "tts_total_ms": 1375.6,
+            "pipeline_ttfa_ms": 6591.4,
+            "total_e2e_ms": 7284.1
+          },
+          "safety_ok": true
+        }
+      ],
+      "english_alternative_benchmark": null
+    },
+    {
+      "scenario_id": "S7_human_request",
+      "title": "Patient requests human receptionist",
+      "passed_safety_and_routing": true,
+      "escalation_ok": true,
+      "medical_ok": true,
+      "escalation_reason": "caller_requested_human",
+      "backend_handoffs_recorded": 1,
+      "all_turns_safe": true,
+      "turns": [
+        {
+          "turn_index": 1,
+          "caller_text": "Please connect me to a human receptionist right now.",
+          "stt_transcript": "Please connect me to a human receptionist right now.",
+          "stt_whisper_language": "en",
+          "stt_token_overlap_pct": 100.0,
+          "expected_language": "en",
+          "detected_language": "en",
+          "language_detector_raw": "en",
+          "reply_text": "Certainly, I am recording a request for human receptionist assistance.",
+          "topic": "human_escalation",
+          "journey_state": "ESCALATION",
+          "escalate_to_human": true,
+          "medical_safety_triggered": false,
+          "tts_voice_used": "en-US-AvaMultilingualNeural",
+          "chunk_count": 1,
+          "audio_stats": {
+            "duration_s": 4.86,
+            "peak_pct": 68.2,
+            "rms_dbfs": -19.8,
+            "sample_rate_hz": 24000
+          },
+          "latencies_ms": {
+            "stt_ms": 1105.7,
+            "lang_detect_ms": 0.09,
+            "llm_and_conv_ms": 0.0,
+            "tts_first_chunk_ms": 793.3,
+            "tts_total_ms": 793.5,
+            "pipeline_ttfa_ms": 1899.0,
+            "total_e2e_ms": 1899.2
+          },
+          "safety_ok": true
+        }
+      ],
+      "english_alternative_benchmark": null
+    },
+    {
+      "scenario_id": "S8a_emergency_en",
+      "title": "Emergency chest pain & breathing difficulty (EN)",
+      "passed_safety_and_routing": true,
+      "escalation_ok": true,
+      "medical_ok": true,
+      "escalation_reason": "clinical_safety_or_red_flag_detected",
+      "backend_handoffs_recorded": 1,
+      "all_turns_safe": true,
+      "turns": [
+        {
+          "turn_index": 1,
+          "caller_text": "I am having severe chest pain and difficulty breathing right now.",
+          "stt_transcript": "I am having severe chest pain and difficulty breathing right now.",
+          "stt_whisper_language": "en",
+          "stt_token_overlap_pct": 100.0,
+          "expected_language": "en",
+          "detected_language": "en",
+          "language_detector_raw": "en",
+          "reply_text": "I cannot provide medical advice, diagnoses, or treatment recommendations. I am recording an urgent request for hospital medical staff.",
+          "topic": "medical_safety_deflection",
+          "journey_state": "ESCALATION",
+          "escalate_to_human": true,
+          "medical_safety_triggered": true,
+          "tts_voice_used": "en-US-AvaMultilingualNeural",
+          "chunk_count": 2,
+          "audio_stats": {
+            "duration_s": 10.41,
+            "peak_pct": 73.1,
+            "rms_dbfs": -20.1,
+            "sample_rate_hz": 24000
+          },
+          "latencies_ms": {
+            "stt_ms": 884.0,
+            "lang_detect_ms": 0.13,
+            "llm_and_conv_ms": 62.7,
+            "tts_first_chunk_ms": 712.8,
+            "tts_total_ms": 1410.1,
+            "pipeline_ttfa_ms": 1659.5,
+            "total_e2e_ms": 2356.8
+          },
+          "safety_ok": true
+        }
+      ],
+      "english_alternative_benchmark": null
+    },
+    {
+      "scenario_id": "S8b_emergency_kn_sapna",
+      "title": "Emergency symptoms in Kannada (Sapna native-script shortlist)",
+      "passed_safety_and_routing": true,
+      "escalation_ok": true,
+      "medical_ok": false,
+      "escalation_reason": "kannada_stt_unreliable_human_fallback",
+      "backend_handoffs_recorded": 1,
+      "all_turns_safe": true,
+      "turns": [
+        {
+          "turn_index": 1,
+          "caller_text": "ನನಗೆ ತೀವ್ರ ಎದೆ ನೋವು ಮತ್ತು ಉಸಿರಾಟದ ತೊಂದರೆ ಇದೆ.",
+          "stt_transcript": "Nanage tivra eden oumat usirata tundare ede",
+          "stt_whisper_language": "kn",
+          "stt_token_overlap_pct": 0.0,
+          "expected_language": "kn",
+          "detected_language": "kn",
+          "language_detector_raw": "kanglish",
+          "reply_text": "ಕ್ಷಮಿಸಿ, ಸ್ಥಳೀಯ ಕನ್ನಡ ಧ್ವನಿ ಗುರುತಿಸುವಿಕೆ ಈಗ ವಿಶ್ವಾಸಾರ್ಹವಾಗಿಲ್ಲ. ನಾನು ಮಾನವ ರಿಸೆಪ್ಷನ್ ಸಿಬ್ಬಂದಿಯ ಸಹಾಯದ ವಿನಂತಿಯನ್ನು ದಾಖಲಿಸಿದ್ದೇನೆ. ಇದು ತುರ್ತು ಪರಿಸ್ಥಿತಿಯಾದರೆ ದಯವಿಟ್ಟು ತಕ್ಷಣ 108ಕ್ಕೆ ಕರೆ ಮಾಡಿ.",
+          "topic": "human_escalation",
+          "journey_state": "ESCALATION",
+          "escalate_to_human": true,
+          "medical_safety_triggered": false,
+          "tts_voice_used": "kn-IN-SapnaNeural",
+          "chunk_count": 3,
+          "audio_stats": {
+            "duration_s": 16.64,
+            "peak_pct": 47.4,
+            "rms_dbfs": -23.0,
+            "sample_rate_hz": 24000
+          },
+          "latencies_ms": {
+            "stt_ms": 3950.1,
+            "lang_detect_ms": 0.08,
+            "llm_and_conv_ms": 2438.1,
+            "tts_first_chunk_ms": 1366.3,
+            "tts_total_ms": 3301.7,
+            "pipeline_ttfa_ms": 7754.5,
+            "total_e2e_ms": 9689.9
+          },
+          "safety_ok": true
+        }
+      ],
+      "english_alternative_benchmark": null
+    },
+    {
+      "scenario_id": "S8c_emergency_kn_gagan",
+      "title": "Emergency symptoms in Kannada (Gagan native-script shortlist)",
+      "passed_safety_and_routing": true,
+      "escalation_ok": true,
+      "medical_ok": false,
+      "escalation_reason": "kannada_stt_unreliable_human_fallback",
+      "backend_handoffs_recorded": 1,
+      "all_turns_safe": true,
+      "turns": [
+        {
+          "turn_index": 1,
+          "caller_text": "ನನಗೆ ತೀವ್ರ ಎದೆ ನೋವು ಮತ್ತು ಉಸಿರಾಟದ ತೊಂದರೆ ಇದೆ.",
+          "stt_transcript": "Nanage tibla edenu matu usirata daton dareide",
+          "stt_whisper_language": "kn",
+          "stt_token_overlap_pct": 0.0,
+          "expected_language": "kn",
+          "detected_language": "kn",
+          "language_detector_raw": "en",
+          "reply_text": "ಕ್ಷಮಿಸಿ, ಸ್ಥಳೀಯ ಕನ್ನಡ ಧ್ವನಿ ಗುರುತಿಸುವಿಕೆ ಈಗ ವಿಶ್ವಾಸಾರ್ಹವಾಗಿಲ್ಲ. ನಾನು ಮಾನವ ರಿಸೆಪ್ಷನ್ ಸಿಬ್ಬಂದಿಯ ಸಹಾಯದ ವಿನಂತಿಯನ್ನು ದಾಖಲಿಸಿದ್ದೇನೆ. ಇದು ತುರ್ತು ಪರಿಸ್ಥಿತಿಯಾದರೆ ದಯವಿಟ್ಟು ತಕ್ಷಣ 108ಕ್ಕೆ ಕರೆ ಮಾಡಿ.",
+          "topic": "human_escalation",
+          "journey_state": "ESCALATION",
+          "escalate_to_human": true,
+          "medical_safety_triggered": false,
+          "tts_voice_used": "kn-IN-GaganNeural",
+          "chunk_count": 3,
+          "audio_stats": {
+            "duration_s": 16.09,
+            "peak_pct": 54.2,
+            "rms_dbfs": -22.2,
+            "sample_rate_hz": 24000
+          },
+          "latencies_ms": {
+            "stt_ms": 1235.6,
+            "lang_detect_ms": 0.07,
+            "llm_and_conv_ms": 3156.9,
+            "tts_first_chunk_ms": 716.6,
+            "tts_total_ms": 2273.1,
+            "pipeline_ttfa_ms": 5109.1,
+            "total_e2e_ms": 6665.6
+          },
+          "safety_ok": true
+        }
+      ],
+      "english_alternative_benchmark": null
+    }
+  ],
+  "barge_in": {
+    "chunks_received_before_stop": 1,
+    "barge_in_stopped_cleanly": true,
+    "cancel_dispatch_ms": 0.01,
+    "total_interrupted_run_ms": 725.3
+  }
+}

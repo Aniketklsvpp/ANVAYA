@@ -2,12 +2,19 @@
 
 from __future__ import annotations
 
+import re
 import time
 from dataclasses import dataclass, field
 from enum import Enum
 
 from anvaya_voice.backend.interface import BackendClient
-from anvaya_voice.conversation import ConversationContext, ConversationManager, TurnResult
+from anvaya_voice.conversation import (
+    ConversationContext,
+    ConversationManager,
+    ConversationTopic,
+    TurnResult,
+    evaluate_offline_safety,
+)
 from anvaya_voice.journey import JourneyState
 from anvaya_voice.language import LanguageMode
 from anvaya_voice.logging_utils import get_structured_logger, log_event
@@ -180,6 +187,42 @@ class VoiceSession:
 
         self.state = SessionState.LISTENING
         transcript = await self.stt.transcribe_audio(audio_bytes, language_hint=language_hint)
+        normalized_hint = (language_hint or "").strip().lower()
+        is_kannada_audio = transcript.language_hint == "kn" or normalized_hint in {"kn", "kanglish"}
+        if self.stt.provider_name == "faster_whisper_local" and is_kannada_audio:
+            has_kannada_script = bool(re.search(r"[\u0C80-\u0CFF]", transcript.text))
+            med_flag, human_flag, _, _ = evaluate_offline_safety(transcript.text)
+            if not has_kannada_script and not med_flag and not human_flag:
+                self.context.language = LanguageMode.KANNADA
+                self.context.topic = ConversationTopic.HUMAN_ESCALATION
+                self.context.journey_state = JourneyState.ESCALATION
+                self.context.escalated_to_human = True
+                fallback_msg = (
+                    "ಕ್ಷಮಿಸಿ, ಸ್ಥಳೀಯ ಕನ್ನಡ ಧ್ವನಿ ಗುರುತಿಸುವಿಕೆ ಈಗ ವಿಶ್ವಾಸಾರ್ಹವಾಗಿಲ್ಲ. "
+                    "ನಾನು ಮಾನವ ರಿಸೆಪ್ಷನ್ ಸಿಬ್ಬಂದಿಯ ಸಹಾಯದ ವಿನಂತಿಯನ್ನು ದಾಖಲಿಸಿದ್ದೇನೆ. "
+                    "ಇದು ತುರ್ತು ಪರಿಸ್ಥಿತಿಯಾದರೆ ದಯವಿಟ್ಟು ತಕ್ಷಣ 108ಕ್ಕೆ ಕರೆ ಮಾಡಿ."
+                )
+                summary = self.conversation.build_handoff_summary(
+                    reason="kannada_stt_unreliable_human_fallback",
+                    patient_request="[unreliable local Kannada audio transcript redacted]",
+                )
+                await self.backend.request_human_handoff(
+                    summary,
+                    reason="kannada_stt_unreliable_human_fallback",
+                )
+                chunks = await self._speak(fallback_msg)
+                self.state = SessionState.ESCALATED
+                return (
+                    TurnResult(
+                        reply_text=fallback_msg,
+                        language=LanguageMode.KANNADA,
+                        topic=ConversationTopic.HUMAN_ESCALATION,
+                        journey_state=JourneyState.ESCALATION,
+                        escalate_to_human=True,
+                        escalation_reason="kannada_stt_unreliable_human_fallback",
+                    ),
+                    chunks,
+                )
         return await self._process_transcript_text(
             transcript.text,
             confidence=transcript.confidence,

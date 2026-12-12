@@ -887,3 +887,108 @@ def test_voice_session_confidence_gate_blocks_confirmation_and_action() -> None:
     assert session.context.pending_action is pending
     assert backend.recorded_actions == []
 
+
+def test_openapi_adapter_correlates_existing_call_and_requests_escalation_transfer() -> None:
+    import json
+
+    requests_seen: list[tuple[str, str, dict]] = []
+
+    def handler(req: httpx2.Request) -> httpx2.Response:
+        body = json.loads(req.content.decode("utf-8")) if req.content else {}
+        requests_seen.append((req.method, req.url.path, body))
+        if req.url.path.endswith("/calls") and req.method == "POST":
+            return httpx2.Response(
+                200,
+                headers={"Content-Type": "application/json"},
+                content=json.dumps({
+                    "call_id": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
+                    "hospital_id": "11111111-1111-1111-1111-111111111111",
+                    "branch_id": "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa",
+                    "external_call_sid": "wh-call-sid-1",
+                    "status": "ACTIVE",
+                    "journey_id": "44444444-4444-4444-4444-444444444444",
+                    "journey_state": "CALL_STARTED",
+                    "is_patient_verified": False,
+                    "language": "en",
+                    "started_at": "2026-12-01T10:00:00Z",
+                }).encode("utf-8"),
+            )
+        if req.url.path.endswith("/escalations") and req.method == "POST":
+            return httpx2.Response(
+                201,
+                headers={"Content-Type": "application/json"},
+                content=json.dumps({
+                    "escalation_id": "55555555-5555-5555-5555-555555555555",
+                    "hospital_id": "11111111-1111-1111-1111-111111111111",
+                    "branch_id": "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa",
+                    "call_id": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
+                    "journey_id": "44444444-4444-4444-4444-444444444444",
+                    "is_patient_verified": False,
+                    "status": "OPEN",
+                    "reason_code": "CLINICAL_RED_FLAG",
+                    "severity": "CRITICAL",
+                    "summary": "Chest tightness",
+                    "recommended_next_action": "Emergency handoff",
+                    "created_at": "2026-12-01T10:01:00Z",
+                    "transfer_state": "STAFF_NOTIFIED",
+                }).encode("utf-8"),
+            )
+        if req.url.path.endswith("/telephony/escalations/55555555-5555-5555-5555-555555555555/transfer") and req.method == "POST":
+            return httpx2.Response(
+                200,
+                headers={"Content-Type": "application/json"},
+                content=json.dumps({
+                    "escalation_id": "55555555-5555-5555-5555-555555555555",
+                    "call_id": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
+                    "transfer_state": "TRANSFER_FAILED",
+                    "destination_type": "EMERGENCY_DESK",
+                    "failure_reason": "No human transfer destination configured.",
+                    "fallback_instructions": "Instruct caller to call hospital reception.",
+                }).encode("utf-8"),
+            )
+        return httpx2.Response(404, json={})
+
+    adapter = OpenAPIBackendAdapter(
+        BackendConfig(
+            mode="live",
+            base_url="http://127.0.0.1:8000/api/v1",
+            service_jwt_secret="test-only-ephemeral-secret-at-least-32-bytes",
+            hospital_id="11111111-1111-1111-1111-111111111111",
+            branch_id="aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa",
+        ),
+        async_httpx_client=httpx2.AsyncClient(
+            base_url="http://127.0.0.1:8000/api/v1",
+            transport=httpx2.MockTransport(handler),
+        ),
+    )
+    executor = AnvayaToolExecutor(backend=adapter, session_id="anvaya-call-lk-corr")
+
+    init_res = asyncio.run(
+        executor.initialize_call(
+            external_call_sid="anvaya-call-lk-corr",
+            dialed_number="+918040001100",
+            provider_call_sid="wh-call-sid-1",
+            sip_call_id="sip-cid-corr-1",
+            livekit_room_name="anvaya-call-lk-corr",
+        )
+    )
+    assert init_res.accepted is True
+    assert init_res.details["attached_existing"] is True
+
+    handoff_res = asyncio.run(
+        executor.escalate_to_human(
+            reason="clinical_red_flag",
+            patient_request="Severe chest pain",
+        )
+    )
+    assert handoff_res.accepted is True
+    assert handoff_res.details["transfer_state"] == "TRANSFER_FAILED"
+    assert handoff_res.details["transfer_completed"] is False
+    assert requests_seen[0][2]["provider_call_sid"] == "wh-call-sid-1"
+    assert requests_seen[0][2]["sip_call_id"] == "sip-cid-corr-1"
+    assert requests_seen[2][1].endswith(
+        "/telephony/escalations/55555555-5555-5555-5555-555555555555/transfer"
+    )
+    assert requests_seen[2][2]["destination_type"] == "EMERGENCY_DESK"
+
+

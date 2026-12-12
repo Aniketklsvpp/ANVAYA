@@ -10,9 +10,12 @@ from app.common.enums import CallChannel, CallStatus, EndCallReason, JourneyStat
 
 class StartCallRequest(BaseModel):
     external_call_sid: str = Field(..., min_length=1, max_length=128)
+    provider_call_sid: str | None = Field(default=None, max_length=128)
+    sip_call_id: str | None = Field(default=None, max_length=256)
+    livekit_room_name: str | None = Field(default=None, max_length=128)
     channel: CallChannel
-    caller_number: str | None = Field(default=None, max_length=32)
-    dialed_number: str | None = Field(default=None, max_length=32)
+    caller_number: str | None = Field(default=None, max_length=256)
+    dialed_number: str | None = Field(default=None, max_length=256)
     language: str = Field(default="en", max_length=16)
 
 

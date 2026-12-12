@@ -539,21 +539,34 @@ def test_readiness_report_and_structured_log_redaction(
 
 def test_livekit_configuration_does_not_claim_pstn_operational() -> None:
     config = _local_livekit_config()
-    configured = replace(
+    disabled_sip = replace(
         config,
         speech=replace(config.speech, tts_provider="mock"),
+        telephony_enabled=False,
         livekit=LiveKitConfig(
             url="wss://sandbox.example.invalid",
             api_key="synthetic-test-key",
             api_secret="synthetic-test-secret",
             sip_trunk_id="synthetic-trunk",
             sip_dispatch_rule_id="synthetic-dispatch-rule",
+            sip_inbound_enabled=False,
         ),
     )
+    disabled_report = get_livekit_readiness_report(disabled_sip)
+    assert disabled_report["pstn_ready"] is False
+    assert disabled_report["readiness_tiers"]["tier3_livekit_runtime_configured"] is True
+    assert disabled_report["readiness_tiers"]["tier4_sip_trunk_and_dispatch_configured"] is False
+    assert disabled_report["readiness_tiers"]["tier5_external_pstn_carrier_ready"] is False
 
-    report = get_livekit_readiness_report(configured)
-
+    enabled_sip = replace(
+        disabled_sip,
+        telephony_enabled=True,
+        livekit=replace(disabled_sip.livekit, sip_inbound_enabled=True),
+    )
+    report = get_livekit_readiness_report(enabled_sip)
     assert report["pstn_ready"] is False
+    assert report["sip_trunk_configured"] is True
+    assert report["sip_dispatch_configured"] is True
     assert report["readiness_tiers"]["tier4_sip_trunk_and_dispatch_configured"] is True
     assert report["readiness_tiers"]["tier5_external_pstn_carrier_ready"] is False
     assert "External PSTN/carrier verification" in report["missing_external_dependencies"]
@@ -605,6 +618,8 @@ def test_openapi_adapter_aclose_and_dispatch_interrupt_fail_closed() -> None:
 
 
 def test_agent_session_emergency_bypasses_llm_and_hindi_kannada_sapi_honesty() -> None:
+    from anvaya_voice.providers.tts import UnsupportedTTSLanguageError
+
     backend = MockBackendClient()
     scripted_llm = _ScriptedLiveKitLLM([])
 
@@ -619,11 +634,11 @@ def test_agent_session_emergency_bypasses_llm_and_hindi_kannada_sapi_honesty() -
         async with bundle.session:
             await bundle.session.start(bundle.agent)
             turn = bundle.session.run(user_input="ನನಗೆ ತೀವ್ರ ಎದೆ ನೋವು ಇದೆ")
-            await turn
+            await asyncio.wait_for(turn, timeout=15.0)
             assert bundle.executor.safety_escalated is True
             assert len(backend.recorded_handoffs) == 1
             assert scripted_llm.calls == []
-        await bundle.shutdown("room disconnected")
+        await asyncio.wait_for(bundle.shutdown("room disconnected"), timeout=10.0)
 
     asyncio.run(drive())
 
@@ -631,14 +646,27 @@ def test_agent_session_emergency_bypasses_llm_and_hindi_kannada_sapi_honesty() -
         os.name == "nt"
         and "kn" not in get_livekit_readiness_report(_local_livekit_config())["tts_installed_languages"]
     ):
-        # Verify Windows SAPI fails explicitly for unsupported Kannada script rather than faking English
+        # 1. Core WindowsSapiTTSProvider propagates typed UnsupportedTTSLanguageError (never silently fakes English)
+        raw_sapi = WindowsSapiTTSProvider(default_language="en")
+
+        async def _check_raw_unsupported(lang: str) -> None:
+            with pytest.raises(UnsupportedTTSLanguageError):
+                async for _ in raw_sapi.synthesize("ನಮಸ್ಕಾರ, ನಾನು ಸಹಾಯ ಮಾಡಬಲ್ಲೆ", language=lang):
+                    pass
+
+        asyncio.run(asyncio.wait_for(_check_raw_unsupported("kn"), timeout=10.0))
+        asyncio.run(asyncio.wait_for(_check_raw_unsupported("hi"), timeout=10.0))
+
+        # 2. LiveKitWindowsSapiTTS follows explicit fallback contract cleanly within bounded timeout
         tts_adapter = LiveKitWindowsSapiTTS(SpeechConfig(tts_provider="windows_sapi"))
 
-        async def _try_kn_tts() -> None:
-            stream = tts_adapter.synthesize("ನಮಸ್ಕಾರ, ನಾನು ಸಹಾಯ ಮಾಡಬಲ್ಲೆ")
-            with pytest.raises((RuntimeError, ValueError, OSError)):
-                async for _ in stream:
-                    pass
+        async def _try_kn_livekit_honesty() -> list[bytes]:
+            frames: list[bytes] = []
+            async with tts_adapter.synthesize("ನಮಸ್ಕಾರ, ನಾನು ಸಹಾಯ ಮಾಡಬಲ್ಲೆ") as stream:
+                async for ev in stream:
+                    frames.append(bytes(ev.frame.data))
             await tts_adapter.aclose()
+            return frames
 
-        asyncio.run(_try_kn_tts())
+        fallback_frames = asyncio.run(asyncio.wait_for(_try_kn_livekit_honesty(), timeout=15.0))
+        assert len(fallback_frames) >= 1 and sum(len(frame) for frame in fallback_frames) > 0

@@ -147,6 +147,7 @@ export type ContractRealtimeEventType =
   | "safety.flagged"
   | "escalation.created"
   | "escalation.resolved"
+  | "escalation.transfer_updated"
   | "appointment.booked"
   | "appointment.rescheduled"
   | "appointment.cancelled"
@@ -277,6 +278,8 @@ export interface KnowledgeQueryTestResult {
 
 export interface TelephonyReadinessItem {
   telephonyProvider: string;
+  telephonyEnabled?: boolean;
+  livekitSipInboundEnabled?: boolean;
   localVoiceWorkerReady: boolean;
   livekitConnectivityReady: boolean;
   sipTrunkReady: boolean;
@@ -284,6 +287,7 @@ export interface TelephonyReadinessItem {
   humanTransferReady: boolean;
   pstnOperational: boolean;
   fallbackDidConfigured: boolean;
+  capabilities?: Record<string, boolean>;
   detail: string;
 }
 

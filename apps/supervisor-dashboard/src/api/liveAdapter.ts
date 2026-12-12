@@ -752,6 +752,8 @@ export class LiveSupervisorAdapter implements SupervisorApiClient, RealtimeEvent
     return {
       telephony: {
         telephonyProvider: telRes.data.telephony_provider,
+        telephonyEnabled: telRes.data.telephony_enabled ?? false,
+        livekitSipInboundEnabled: telRes.data.livekit_sip_inbound_enabled ?? false,
         localVoiceWorkerReady: telRes.data.local_voice_worker_ready,
         livekitConnectivityReady: telRes.data.livekit_connectivity_ready,
         sipTrunkReady: telRes.data.sip_trunk_ready,
@@ -759,6 +761,7 @@ export class LiveSupervisorAdapter implements SupervisorApiClient, RealtimeEvent
         humanTransferReady: telRes.data.human_transfer_ready,
         pstnOperational: telRes.data.pstn_operational,
         fallbackDidConfigured: telRes.data.fallback_did_configured,
+        capabilities: telRes.data.capabilities ?? {},
         detail: telRes.data.detail,
       },
       his: {

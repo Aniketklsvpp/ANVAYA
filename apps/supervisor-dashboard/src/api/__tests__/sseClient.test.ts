@@ -86,6 +86,7 @@ describe("connectRealtimeSse", () => {
         return new Response(
           makeChunkStream([
             'id: evt-11\nevent: escalation.resolved\ndata: {"event_id":"evt-11","event_type":"escalation.resolved","hospital_id":"hosp-1","occurred_at":"t3","payload":{"escalation_id":"e1"}}\n\n',
+            'id: evt-13\nevent: escalation.transfer_updated\ndata: {"event_id":"evt-13","event_type":"escalation.transfer_updated","hospital_id":"hosp-1","occurred_at":"t4","payload":{"escalation_id":"e1","transfer_state":"TRANSFER_COMPLETED"}}\n\n',
           ]),
           { status: 200 },
         );
@@ -123,6 +124,7 @@ describe("connectRealtimeSse", () => {
       "journey.transitioned",
       "patient.verified",
       "escalation.resolved",
+      "escalation.transfer_updated",
     ]);
     expect(states).toContain("connected");
     expect(states).toContain("disconnected");

@@ -15,6 +15,17 @@ class LanguageMode(str, Enum):
     KANGLISH = "kanglish"
 
 
+_NON_EMERGENCY_MEDICAL_DEPARTMENTS_RE = re.compile(
+    r"\b(?:general|internal|family|sports|preventive|pediatric|community)\s+medicine\b",
+    re.IGNORECASE,
+)
+
+
+def strip_non_emergency_medical_departments(text: str) -> str:
+    """Remove standard non-emergency department names so 'General Medicine' is not misread as a prescription request."""
+    return _NON_EMERGENCY_MEDICAL_DEPARTMENTS_RE.sub(" ", text)
+
+
 def language_mode_from_value(
     value: str | LanguageMode | None,
     default: LanguageMode | None = LanguageMode.ENGLISH,

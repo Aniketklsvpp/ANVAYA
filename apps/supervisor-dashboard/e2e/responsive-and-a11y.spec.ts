@@ -1,4 +1,18 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
+
+async function openSupervisorTab(page: Page, tabName: string) {
+  if (/^(Live Operations|Escalation Centre|Appointments)$/i.test(tabName)) {
+    await page.getByRole("button", { name: /^Operations/i }).click();
+    await page.getByRole("menuitem", { name: new RegExp(tabName, "i") }).click();
+    return;
+  }
+  if (/^(Integrations & Comms|Audit History)$/i.test(tabName)) {
+    await page.getByRole("button", { name: /^System/i }).click();
+    await page.getByRole("menuitem", { name: new RegExp(tabName, "i") }).click();
+    return;
+  }
+  await page.getByRole("button", { name: new RegExp(tabName, "i") }).click();
+}
 
 const VIEWPORTS = [
   { name: "desktop-1920", width: 1920, height: 1080 },
@@ -29,7 +43,7 @@ test.describe("Phase 8 Responsive Viewports & Accessibility", () => {
         "Audit History",
         "Analytics",
       ]) {
-        await page.getByRole("button", { name: new RegExp(tabName, "i") }).click();
+        await openSupervisorTab(page, tabName);
         const overflow = await page.evaluate(
           () => document.documentElement.scrollWidth - window.innerWidth,
         );
@@ -54,11 +68,12 @@ test.describe("Phase 8 Responsive Viewports & Accessibility", () => {
     // Supervisor keyboard row selection + Appointments tab + Escalation notes
     await page.goto("http://127.0.0.1:4173/");
     const secondRow = page.locator("table.data-table tbody tr").nth(1);
+    await expect(secondRow).toBeVisible();
     await secondRow.focus();
     await secondRow.press("Enter");
     await expect(page.getByLabel("Call Details")).toContainText("CALL-2026-1040");
 
-    await page.getByRole("button", { name: "Appointments" }).click();
+    await openSupervisorTab(page, "Appointments");
     await expect(page.getByRole("region", { name: "Appointments and Availability" })).toContainText(
       "Dr. Arjun Rao",
     );

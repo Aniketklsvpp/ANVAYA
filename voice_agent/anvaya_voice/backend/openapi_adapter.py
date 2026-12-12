@@ -6,6 +6,7 @@ contracts/openapi.yaml). Never modifies generated files directly.
 
 from __future__ import annotations
 
+import json
 import uuid
 from datetime import UTC, date, datetime
 from typing import Any
@@ -47,6 +48,7 @@ from anvaya_voice.backend.generated.api.safety import (
 from anvaya_voice.backend.generated.client import AuthenticatedClient
 from anvaya_voice.backend.generated.models import (
     BookAppointmentRequest,
+    CallSessionResponse,
     CancelAppointmentRequest,
     ConsultationType,
     CreateEscalationRequest,
@@ -252,6 +254,9 @@ class OpenAPIBackendAdapter(BackendClient):
         dialed_number: str,
         caller_number: str | None = None,
         language: str = "en",
+        provider_call_sid: str | None = None,
+        sip_call_id: str | None = None,
+        livekit_room_name: str | None = None,
     ) -> BackendOperationResult:
         hid = self._require_hospital_id()
         client = self._build_client()
@@ -262,6 +267,12 @@ class OpenAPIBackendAdapter(BackendClient):
             caller_number=caller_number if caller_number else UNSET,
             language=language,
         )
+        if provider_call_sid:
+            body.additional_properties["provider_call_sid"] = provider_call_sid
+        if sip_call_id:
+            body.additional_properties["sip_call_id"] = sip_call_id
+        if livekit_room_name:
+            body.additional_properties["livekit_room_name"] = livekit_room_name
         resp, err = await self._safe_call(
             start_call_session.asyncio_detailed(
                 client=client,
@@ -274,20 +285,34 @@ class OpenAPIBackendAdapter(BackendClient):
         if err is not None:
             return err
         assert resp is not None
-        if resp.status_code == 201 and resp.parsed and not isinstance(resp.parsed, ErrorResponse):
-            # New call: always discard any prior call-bound verification token and slot catalog.
+        parsed_call: CallSessionResponse | ErrorResponse | None = resp.parsed
+        if parsed_call is None and resp.content:
+            try:
+                raw_json = json.loads(resp.content)
+                if resp.status_code in (200, 201):
+                    parsed_call = CallSessionResponse.from_dict(raw_json)
+                elif resp.status_code == 409:
+                    parsed_call = ErrorResponse.from_dict(raw_json)
+            except (ValueError, TypeError, KeyError):
+                parsed_call = None
+        if resp.status_code in (200, 201) and isinstance(parsed_call, CallSessionResponse):
+            # New or attached call: always discard any prior call-bound verification token and slot catalog.
             self.clear_verification()
             self._slot_catalog.clear()
-            self.call_id = resp.parsed.call_id
-            self.journey_id = resp.parsed.journey_id
+            self.call_id = parsed_call.call_id
+            self.journey_id = parsed_call.journey_id
             return BackendOperationResult(
                 accepted=True,
-                status_label=resp.parsed.journey_state.value,
-                message="Call session created",
+                status_label=parsed_call.journey_state.value,
+                message="Call session created" if resp.status_code == 201 else "Correlated to existing call session",
                 is_mock=False,
-                details={"call_id": str(self.call_id), "journey_id": str(self.journey_id)},
+                details={
+                    "call_id": str(self.call_id),
+                    "journey_id": str(self.journey_id),
+                    "attached_existing": resp.status_code == 200,
+                },
             )
-        return self._error_result(resp.status_code, resp.parsed)
+        return self._error_result(resp.status_code, parsed_call)
 
     async def end_call(self, *, end_reason: str = "COMPLETED", duration_seconds: int = 0) -> BackendOperationResult:
         hid = self._require_hospital_id()
@@ -1087,9 +1112,66 @@ class OpenAPIBackendAdapter(BackendClient):
                 status_label=resp.parsed.status.value,
                 message="Escalation created",
                 is_mock=False,
-                details={"escalation_id": str(resp.parsed.escalation_id)},
+                details={
+                    "escalation_id": str(resp.parsed.escalation_id),
+                    "call_id": str(resp.parsed.call_id),
+                },
             )
         return self._error_result(resp.status_code, resp.parsed)
+
+    async def request_escalation_transfer(
+        self,
+        *,
+        escalation_id: str,
+        destination_type: str = "RECEPTION_DESK",
+        notes: str | None = None,
+    ) -> BackendOperationResult:
+        """Invoke backend telephony transfer orchestration for an open escalation."""
+        hid = self._require_hospital_id()
+        client = self._build_client()
+        httpx_client = client.get_async_httpx_client()
+        headers = {
+            "Authorization": f"Bearer {client.token}",
+            "X-Hospital-ID": str(hid),
+            "Content-Type": "application/json",
+        }
+        body: dict[str, Any] = {"destination_type": destination_type}
+        if notes:
+            body["notes"] = notes
+        resp, err = await self._safe_call(
+            httpx_client.post(
+                f"/telephony/escalations/{escalation_id}/transfer",
+                headers=headers,
+                json=body,
+            )
+        )
+        if err is not None:
+            return err
+        assert resp is not None
+        if resp.status_code == 200:
+            data = resp.json()
+            tx_state = str(data.get("transfer_state", "TRANSFER_FAILED"))
+            return BackendOperationResult(
+                accepted=tx_state != "TRANSFER_FAILED",
+                status_label=tx_state,
+                message=str(data.get("fallback_instructions") or "Transfer request processed."),
+                is_mock=False,
+                details={
+                    "escalation_id": str(data.get("escalation_id") or escalation_id),
+                    "call_id": str(data.get("call_id") or (self.call_id or "")),
+                    "transfer_state": tx_state,
+                    "provider_ref": data.get("provider_ref"),
+                    "failure_reason": data.get("failure_reason"),
+                    "fallback_instructions": data.get("fallback_instructions"),
+                },
+            )
+        parsed_err: Any = None
+        if resp.content:
+            try:
+                parsed_err = ErrorResponse.from_dict(json.loads(resp.content))
+            except (ValueError, TypeError, KeyError):
+                parsed_err = None
+        return self._error_result(resp.status_code, parsed_err)
 
     def _error_result(self, status_code: int, parsed: Any) -> BackendOperationResult:
         if isinstance(parsed, ErrorResponse):

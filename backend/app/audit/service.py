@@ -8,7 +8,19 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.common.enums import ActorType
 from app.models.reliability import AuditLog
 
-_SENSITIVE_KEYS = ("otp", "password", "token", "secret", "jwt", "authorization")
+_SENSITIVE_KEYS = (
+    "otp",
+    "password",
+    "token",
+    "secret",
+    "jwt",
+    "authorization",
+    "caller_number",
+    "dialed_number",
+    "transfer_target",
+    "forwarded_from",
+    "jio",
+)
 
 
 def _sanitize_metadata(metadata: dict[str, Any] | None) -> dict[str, Any]:

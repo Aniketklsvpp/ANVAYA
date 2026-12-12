@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 from datetime import UTC, datetime
 from typing import Any
 
@@ -18,9 +19,25 @@ _SENSITIVE_KEY_MARKERS = (
     "patient_request",
     "full_name",
     "phone",
-    "caller_number",
+    "caller",
+    "dialed",
+    "forwarded",
+    "diversion",
+    "jio",
+    "sip_from",
+    "sip_to",
+    "trunk_phone",
     "email",
+    "transfer_target",
 )
+
+_INLINE_PHONE_RE = re.compile(r"\+91[\s\-]?\d{10}\b")
+_INLINE_SIP_RE = re.compile(r"\bsips?:[^@\s>;\"']+@[^\s>;\"']+", re.IGNORECASE)
+
+
+def _scrub_string(value: str) -> str:
+    value = _INLINE_SIP_RE.sub("sip:[REDACTED]", value)
+    return _INLINE_PHONE_RE.sub("+91[REDACTED]", value)
 
 
 def get_structured_logger(name: str) -> logging.Logger:
@@ -41,6 +58,8 @@ def log_event(
         lowered = key.lower()
         if any(marker in lowered for marker in _SENSITIVE_KEY_MARKERS):
             sanitized[key] = "[REDACTED]"
+        elif isinstance(value, str):
+            sanitized[key] = _scrub_string(value)
         else:
             sanitized[key] = value
     payload = {
@@ -50,4 +69,3 @@ def log_event(
         **sanitized,
     }
     logger.log(level, json.dumps(payload, default=str))
-

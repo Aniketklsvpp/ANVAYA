@@ -30,7 +30,11 @@ from anvaya_voice.providers.base import (
 )
 from anvaya_voice.providers.llm import validate_local_ollama_config
 from anvaya_voice.providers.stt import FasterWhisperSTTProvider
-from anvaya_voice.providers.tts import UnsupportedTTSLanguageError, WindowsSapiTTSProvider
+from anvaya_voice.providers.tts import (
+    EdgeTTSProvider,
+    UnsupportedTTSLanguageError,
+    WindowsSapiTTSProvider,
+)
 
 
 def _effective_timeout(configured_timeout: float, conn_options: APIConnectOptions) -> float:
@@ -217,10 +221,16 @@ class LiveKitWindowsSapiTTS(tts.TTS):
         *,
         conn_options: APIConnectOptions = DEFAULT_API_CONNECT_OPTIONS,
     ) -> tts.ChunkedStream:
+        # Local SAPI errors (missing voice/COM state) are deterministic; fail fast without 4x retry loops.
+        local_conn_options = APIConnectOptions(
+            max_retry=0,
+            retry_interval=conn_options.retry_interval,
+            timeout=conn_options.timeout,
+        )
         return _WindowsSapiChunkedStream(
             self,
             input_text=text,
-            conn_options=conn_options,
+            conn_options=local_conn_options,
             provider=self._provider,
             output_rate=self._output_rate,
         )
@@ -291,6 +301,98 @@ class _WindowsSapiChunkedStream(tts.ChunkedStream):
                     output_emitter.push(pcm)
         except TimeoutError as exc:
             raise TimeoutError("Windows SAPI exceeded the LiveKit synthesis timeout.") from exc
+        finally:
+            if initialized:
+                output_emitter.end_input()
+
+
+class LiveKitEdgeTTS(tts.TTS):
+    """Online Microsoft Edge Neural TTS (en/hi/kn/hinglish/kanglish) rendered as LiveKit PCM frames."""
+
+    def __init__(self, config: SpeechConfig, *, output_rate: int = 24_000) -> None:
+        self._provider = EdgeTTSProvider(
+            default_language=config.local_tts_language,
+            timeout_seconds=min(30.0, config.local_tts_timeout_seconds),
+        )
+        self._output_rate = output_rate
+        super().__init__(
+            capabilities=tts.TTSCapabilities(streaming=False),
+            sample_rate=output_rate,
+            num_channels=1,
+        )
+
+    @property
+    def model(self) -> str:
+        return "edge-neural"
+
+    @property
+    def provider(self) -> str:
+        return self._provider.provider_name
+
+    def synthesize(
+        self,
+        text: str,
+        *,
+        conn_options: APIConnectOptions = DEFAULT_API_CONNECT_OPTIONS,
+    ) -> tts.ChunkedStream:
+        bounded_conn_options = APIConnectOptions(
+            max_retry=min(1, conn_options.max_retry),
+            retry_interval=conn_options.retry_interval,
+            timeout=conn_options.timeout,
+        )
+        return _EdgeTTSChunkedStream(
+            self,
+            input_text=text,
+            conn_options=bounded_conn_options,
+            provider=self._provider,
+            output_rate=self._output_rate,
+        )
+
+    async def aclose(self) -> None:
+        await self._provider.aclose()
+
+
+class _EdgeTTSChunkedStream(tts.ChunkedStream):
+    def __init__(
+        self,
+        tts_provider: LiveKitEdgeTTS,
+        *,
+        input_text: str,
+        conn_options: Any,
+        provider: EdgeTTSProvider,
+        output_rate: int,
+    ) -> None:
+        super().__init__(tts=tts_provider, input_text=input_text, conn_options=conn_options)
+        self._provider = provider
+        self._output_rate = output_rate
+        self._timeout_seconds = _effective_timeout(provider.timeout_seconds, conn_options)
+
+    async def _run(self, output_emitter: tts.AudioEmitter) -> None:
+        detected_language = detect_language(self._input_text).mode.value
+        initialized = False
+        try:
+            async with asyncio.timeout(self._timeout_seconds):
+                async for chunk in self._provider.synthesize(
+                    self._input_text,
+                    language=detected_language,
+                ):
+                    pcm = await asyncio.to_thread(
+                        _wav_to_livekit_pcm,
+                        chunk.audio_bytes,
+                        self._output_rate,
+                    )
+                    if not initialized:
+                        output_emitter.initialize(
+                            request_id=uuid.uuid4().hex,
+                            sample_rate=self._output_rate,
+                            num_channels=1,
+                            mime_type="audio/pcm",
+                            stream=False,
+                        )
+                        initialized = True
+                    output_emitter.push(pcm)
+        except TimeoutError as exc:
+            raise TimeoutError("Edge neural TTS exceeded the LiveKit synthesis timeout.") from exc
         finally:
             if initialized:
                 output_emitter.end_input()

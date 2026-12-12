@@ -261,18 +261,27 @@ class FasterWhisperSTTProvider(STTProvider):
                 )
             return self._model
 
+    _WHISPER_INITIAL_PROMPTS: dict[str, str] = {
+        "en": "Anvaya Hospital reception. Cardiology, General Medicine, Orthopedics, appointment.",
+        "hi": "नमस्ते, अन्वया अस्पताल। डॉक्टर से मिलना है, कार्डियोलॉजी, सीने में दर्द, सांस लेने में तकलीफ।",
+    }
+
     def _transcribe_sync(
         self, audio_bytes: bytes, language: str | None
     ) -> tuple[str, str | None, float | None]:
         audio_array = _wav_bytes_to_float32_16k_mono(audio_bytes)
         model = self._load_model()
-        segments, info = model.transcribe(
-            audio_array,
-            language=language,
-            beam_size=1,
-            vad_filter=True,
-            condition_on_previous_text=False,
-        )
+        transcribe_kwargs: dict[str, Any] = {
+            "language": language,
+            "beam_size": 1,
+            "vad_filter": True,
+            "condition_on_previous_text": False,
+        }
+        # Guide Devanagari/English vocabulary cleanly; avoid Kannada initial_prompt (triggers slow CPU loops).
+        prompt = self._WHISPER_INITIAL_PROMPTS.get(language or "")
+        if prompt:
+            transcribe_kwargs["initial_prompt"] = prompt
+        segments, info = model.transcribe(audio_array, **transcribe_kwargs)
         segment_list = list(segments)
         text = " ".join(segment.text.strip() for segment in segment_list).strip()
         log_probabilities = [
@@ -285,7 +294,10 @@ class FasterWhisperSTTProvider(STTProvider):
             if log_probabilities
             else 0.0
         )
-        return text, getattr(info, "language", None), confidence
+        detected_lang = getattr(info, "language", None)
+        if (language == "kn" or detected_lang == "kn") and not re.search(r"[\u0C80-\u0CFF]", text):
+            confidence = min(confidence, 0.2)
+        return text, detected_lang, confidence
 
     async def transcribe_audio(
         self, audio_bytes: bytes, *, language_hint: str | None = None

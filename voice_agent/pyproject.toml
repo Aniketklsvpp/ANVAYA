@@ -32,6 +32,8 @@ gemini = [
     "google-adk>=0.1.0",
 ]
 local-voice = [
+    "av>=11.0.0",
+    "edge-tts>=6.1.0,<8.0.0",
     "faster-whisper>=1.2.1,<2.0.0",
     "pyttsx3>=2.99,<3.0.0; sys_platform == 'win32'",
 ]

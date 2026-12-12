@@ -611,6 +611,8 @@ export class MockSupervisorAdapter implements SupervisorApiClient, RealtimeEvent
     return {
       telephony: {
         telephonyProvider: "local_sim",
+        telephonyEnabled: false,
+        livekitSipInboundEnabled: false,
         localVoiceWorkerReady: true,
         livekitConnectivityReady: false,
         sipTrunkReady: false,
@@ -618,6 +620,17 @@ export class MockSupervisorAdapter implements SupervisorApiClient, RealtimeEvent
         humanTransferReady: false,
         pstnOperational: false,
         fallbackDidConfigured: false,
+        capabilities: {
+          inbound_did: true,
+          sip_connectivity: false,
+          livekit_compatible: false,
+          caller_id_preservation: true,
+          sip_refer_transfer: false,
+          api_based_transfer: true,
+          webhooks: true,
+          call_recording_controls: false,
+          call_lifecycle_events: true,
+        },
         detail: "Demo simulator active; live SIP trunk and external PSTN carrier are not configured.",
       },
       his: {

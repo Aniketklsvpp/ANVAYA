@@ -11,6 +11,8 @@ request_id_ctx: ContextVar[str | None] = ContextVar("request_id", default=None)
 _REDACT_PATTERNS = [
     (re.compile(r"(Bearer\s+)[A-Za-z0-9\-_\.]+", re.IGNORECASE), r"\1[REDACTED]"),
     (re.compile(r'("?(?:otp|otp_code|password|verification_token|jwt|secret)"?\s*[:=]\s*"?)[^",\s}]+', re.IGNORECASE), r"\1[REDACTED]"),
+    (re.compile(r"\bsips?:[^@\s>;\"']+@[^\s>;\"']+", re.IGNORECASE), "sip:[REDACTED]"),
+    (re.compile(r"\+91[\s\-]?\d{10}\b"), "+91[REDACTED]"),
 ]
 
 
@@ -34,7 +36,21 @@ class JsonLogFormatter(logging.Formatter):
         }
         if hasattr(record, "extra_fields") and isinstance(record.extra_fields, dict):
             for k, v in record.extra_fields.items():
-                if any(s in k.lower() for s in ("password", "token", "otp", "secret", "jwt")):
+                if any(
+                    s in k.lower()
+                    for s in (
+                        "password",
+                        "token",
+                        "otp",
+                        "secret",
+                        "jwt",
+                        "caller_number",
+                        "dialed_number",
+                        "forwarded_from",
+                        "jio",
+                        "phone",
+                    )
+                ):
                     payload[k] = "[REDACTED]"
                 else:
                     payload[k] = v

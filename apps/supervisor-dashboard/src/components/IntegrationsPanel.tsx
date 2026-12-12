@@ -101,36 +101,82 @@ export function IntegrationsPanel({ api, onNotify }: IntegrationsPanelProps) {
                 Telephony Provider ({snapshot.telephony.telephonyProvider})
               </div>
               <div className="readiness-pill-row">
-                <StatusBadge tone={snapshot.telephony.localVoiceWorkerReady ? "ok" : "neutral"}>
+                <StatusBadge tone={snapshot.telephony.telephonyEnabled ? "warn" : "neutral"}>
+                  Telephony:{" "}
+                  {snapshot.telephony.telephonyEnabled ? "Configured (unverified)" : "Disabled"}
+                </StatusBadge>
+                <StatusBadge tone={snapshot.telephony.livekitSipInboundEnabled ? "warn" : "neutral"}>
+                  LiveKit SIP Inbound:{" "}
+                  {snapshot.telephony.livekitSipInboundEnabled ? "Configured (unverified)" : "Disabled"}
+                </StatusBadge>
+                <StatusBadge tone={snapshot.telephony.localVoiceWorkerReady ? "ok" : "warn"}>
                   Local worker:{" "}
-                  {snapshot.telephony.localVoiceWorkerReady
-                    ? "Configuration present"
-                    : "Configuration unavailable"}
-                </StatusBadge>
-                <StatusBadge tone={snapshot.telephony.sipTrunkReady ? "ok" : "neutral"}>
-                  SIP Trunk:{" "}
-                  {snapshot.telephony.sipTrunkReady ? "Configured (not verified)" : "Not Configured"}
-                </StatusBadge>
-                <StatusBadge tone={snapshot.telephony.livekitConnectivityReady ? "ok" : "neutral"}>
-                  LiveKit connectivity:{" "}
-                  {snapshot.telephony.livekitConnectivityReady ? "Verified" : "Not verified"}
+                  {snapshot.telephony.localVoiceWorkerReady ? "Installed" : "Unavailable"}
                 </StatusBadge>
                 <StatusBadge
                   tone={
-                    snapshot.telephony.pstnOperational
+                    snapshot.telephony.livekitConnectivityReady
                       ? "ok"
-                      : snapshot.telephony.telephonyProvider === "livekit_sip"
-                        ? "neutral"
-                        : "danger"
+                      : snapshot.telephony.capabilities?.livekit_compatible
+                        ? "warn"
+                        : "neutral"
                   }
                 >
+                  LiveKit connectivity:{" "}
+                  {snapshot.telephony.livekitConnectivityReady
+                    ? "Verified"
+                    : snapshot.telephony.capabilities?.livekit_compatible
+                      ? "Configured (unverified)"
+                      : "Disabled / Unverified"}
+                </StatusBadge>
+                <StatusBadge tone={snapshot.telephony.sipTrunkReady ? "ok" : "warn"}>
+                  SIP Trunk:{" "}
+                  {snapshot.telephony.sipTrunkReady
+                    ? "Verified"
+                    : snapshot.telephony.capabilities?.sip_connectivity
+                      ? "Configured (unverified)"
+                      : "Disabled / Not Configured"}
+                </StatusBadge>
+                <StatusBadge tone={snapshot.telephony.pstnOperational ? "ok" : "warn"}>
                   Live PSTN:{" "}
                   {snapshot.telephony.pstnOperational
                     ? "Verified"
-                    : snapshot.telephony.telephonyProvider === "livekit_sip"
-                      ? "Not verified"
-                      : "Blocked (Needs Carrier/DID)"}
+                    : snapshot.telephony.telephonyEnabled
+                      ? "Unverified (Needs Carrier/DID)"
+                      : "Disabled (Needs Carrier/DID)"}
                 </StatusBadge>
+                {snapshot.telephony.capabilities && (
+                  <>
+                    <StatusBadge
+                      tone={snapshot.telephony.capabilities.caller_id_preservation ? "ok" : "neutral"}
+                    >
+                      CLI Preservation:{" "}
+                      {snapshot.telephony.capabilities.caller_id_preservation
+                        ? "Verified"
+                        : "Unverified"}
+                    </StatusBadge>
+                    <StatusBadge
+                      tone={
+                        snapshot.telephony.capabilities.sip_refer_transfer ||
+                        snapshot.telephony.capabilities.api_based_transfer
+                          ? "warn"
+                          : "neutral"
+                      }
+                    >
+                      Transfer Capability:{" "}
+                      {snapshot.telephony.capabilities.sip_refer_transfer ||
+                      snapshot.telephony.capabilities.api_based_transfer
+                        ? "Supported (unverified)"
+                        : "Unavailable"}
+                    </StatusBadge>
+                    <StatusBadge tone={snapshot.telephony.capabilities.webhooks ? "warn" : "neutral"}>
+                      Signed Webhooks:{" "}
+                      {snapshot.telephony.capabilities.webhooks
+                        ? "Configured (unverified)"
+                        : "Disabled"}
+                    </StatusBadge>
+                  </>
+                )}
               </div>
               <p className="muted-text" style={{ fontSize: 12, marginTop: 8, marginBottom: 0 }}>
                 {snapshot.telephony.detail}
@@ -162,7 +208,7 @@ export function IntegrationsPanel({ api, onNotify }: IntegrationsPanelProps) {
                 {Object.entries(snapshot.notifications.channels).map(([channel, info]) => {
                   const configured = Boolean(info.configured);
                   return (
-                    <StatusBadge key={channel} tone={configured ? "ok" : "neutral"}>
+                    <StatusBadge key={channel} tone={configured ? "ok" : "warn"}>
                       {channel}: {configured ? "Configured (not verified)" : "Mock / Unconfigured"}
                     </StatusBadge>
                   );

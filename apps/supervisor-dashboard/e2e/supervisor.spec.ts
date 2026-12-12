@@ -1,4 +1,23 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
+
+async function openOperationsTab(page: Page, itemName: RegExp) {
+  await page.getByRole("button", { name: /^Operations/i }).click();
+  await page.getByRole("menuitem", { name: itemName }).click();
+}
+
+async function openSystemTab(page: Page, itemName: RegExp) {
+  await page.getByRole("button", { name: /^System/i }).click();
+  await page.getByRole("menuitem", { name: itemName }).click();
+}
+
+async function expectEscalationCount(page: Page, count: number) {
+  const trigger = page.getByRole("button", { name: /^Operations/i });
+  await trigger.click();
+  await expect(
+    page.getByRole("menuitem", { name: new RegExp(`Escalation Centre \\(${count}\\)`, "i") }),
+  ).toBeVisible();
+  await trigger.click();
+}
 
 test.describe("ANVAYA Supervisor Dashboard Browser E2E (Demo Mode)", () => {
   test("navigates overview, live calls, journey, details, escalations, audit logs, empty filter, and analytics", async ({
@@ -28,15 +47,15 @@ test.describe("ANVAYA Supervisor Dashboard Browser E2E (Demo Mode)", () => {
     await expect(page.getByLabel("Patient Journey")).toContainText("Unverified Caller");
 
     // 4. Escalation Centre & Supervisor Claim
-    await page.getByRole("button", { name: /Escalation Centre/i }).click();
+    await openOperationsTab(page, /Escalation Centre/i);
     const escCentre = page.getByLabel("Escalation Centre");
     await expect(escCentre).toContainText("ESC-901");
     await escCentre.getByRole("button", { name: /Acknowledge & Assign to Me/i }).click();
     await expect(escCentre).toContainText("Handoff Status: CLAIMED");
-    await expect(page.getByRole("button", { name: /Escalation Centre \(1\)/i })).toBeVisible();
+    await expectEscalationCount(page, 1);
 
     // 5. Audit History, Category Filter & Empty Filter State
-    await page.getByRole("button", { name: /Audit History/i }).click();
+    await openSystemTab(page, /Audit History/i);
     const auditPanel = page.getByLabel("Audit History");
     await expect(auditPanel).toContainText("Caller verified as PT-88412");
     await expect(auditPanel).toContainText("Escalation ESC-901 acknowledged");
@@ -215,7 +234,7 @@ test.describe("ANVAYA Supervisor Dashboard Browser E2E (Live Mode via Route Inte
     await expect(page.getByText(/LIVE ·/i)).toBeVisible();
     await expect(page.getByLabel("Live Call Monitoring")).toContainText("call-sse-1");
 
-    await page.getByRole("button", { name: /Escalation Centre/i }).click();
+    await openOperationsTab(page, /Escalation Centre/i);
     const escalationCentre = page.getByLabel("Escalation Centre");
     await expect(escalationCentre).toContainText("esc-live-1");
     const claimButton = escalationCentre.getByRole("button", {
@@ -241,9 +260,7 @@ test.describe("ANVAYA Supervisor Dashboard Browser E2E (Live Mode via Route Inte
     expect(actionRequests).toBe(1);
     releaseClaimRequest();
     await expect(escalationCentre).toContainText("Handoff Status: CLAIMED");
-    await expect(
-      page.getByRole("button", { name: /Escalation Centre \(1\)/i }),
-    ).toBeVisible();
+    await expectEscalationCount(page, 1);
     await expect(escalationCentre.getByRole("button", { name: /Resolve Escalation/i })).toBeVisible();
     await expect(claimButton).toHaveCount(0);
     expect(actionRequests).toBe(1);
@@ -251,9 +268,7 @@ test.describe("ANVAYA Supervisor Dashboard Browser E2E (Live Mode via Route Inte
 
     await escalationCentre.getByRole("button", { name: /Resolve Escalation/i }).click();
     await expect(escalationCentre).toContainText("Handoff Status: RESOLVED");
-    await expect(
-      page.getByRole("button", { name: /Escalation Centre \(0\)/i }),
-    ).toBeVisible();
+    await expectEscalationCount(page, 0);
     await expect(
       escalationCentre.getByRole("button", {
         name: /Acknowledge|Resolve Escalation/i,
@@ -263,7 +278,7 @@ test.describe("ANVAYA Supervisor Dashboard Browser E2E (Live Mode via Route Inte
     expect(escalationSnapshotRequests).toBeGreaterThanOrEqual(3);
     expect(sseRequests).toBeGreaterThanOrEqual(1);
 
-    await page.getByRole("button", { name: /Audit History/i }).click();
+    await openSystemTab(page, /Audit History/i);
     await expect(page.getByLabel("Audit History")).toContainText("ESCALATION_CLAIM");
     await expect(page.getByLabel("Audit History")).toContainText("ESCALATION_RESOLVE");
   });
@@ -337,12 +352,10 @@ test.describe("ANVAYA Supervisor Dashboard Browser E2E (Live Mode via Route Inte
     );
 
     await page.goto("http://127.0.0.1:4174/");
-    await page.getByRole("button", { name: /Escalation Centre/i }).click();
+    await openOperationsTab(page, /Escalation Centre/i);
     const escalationCentre = page.getByLabel("Escalation Centre");
     await expect(escalationCentre).toContainText("Handoff Status: RESOLVED");
-    await expect(
-      page.getByRole("button", { name: /Escalation Centre \(0\)/i }),
-    ).toBeVisible();
+    await expectEscalationCount(page, 0);
     await expect(
       escalationCentre.getByRole("button", {
         name: /Acknowledge|Resolve Escalation/i,
@@ -434,7 +447,7 @@ test.describe("ANVAYA Supervisor Dashboard Browser E2E (Live Mode via Route Inte
     });
 
     await page.goto("http://127.0.0.1:4174/");
-    await page.getByRole("button", { name: /Escalation Centre/i }).click();
+    await openOperationsTab(page, /Escalation Centre/i);
     const escalationCentre = page.getByLabel("Escalation Centre");
     await expect(escalationCentre).toContainText("Handoff Status: CLAIMED");
     await expect(
@@ -443,9 +456,7 @@ test.describe("ANVAYA Supervisor Dashboard Browser E2E (Live Mode via Route Inte
     await expect(
       escalationCentre.getByRole("button", { name: /Resolve Escalation/i }),
     ).toBeVisible();
-    await expect(
-      page.getByRole("button", { name: /Escalation Centre \(1\)/i }),
-    ).toBeVisible();
+    await expectEscalationCount(page, 1);
   });
 
   test("reconciles stale OPEN data when the backend rejects a claim on a resolved escalation", async ({
@@ -532,7 +543,7 @@ test.describe("ANVAYA Supervisor Dashboard Browser E2E (Live Mode via Route Inte
     });
 
     await page.goto("http://127.0.0.1:4174/");
-    await page.getByRole("button", { name: /Escalation Centre/i }).click();
+    await openOperationsTab(page, /Escalation Centre/i);
     const escalationCentre = page.getByLabel("Escalation Centre");
     await escalationCentre
       .getByRole("button", { name: /Acknowledge & Assign to Me/i })
@@ -547,9 +558,7 @@ test.describe("ANVAYA Supervisor Dashboard Browser E2E (Live Mode via Route Inte
         name: /Acknowledge|Resolve Escalation/i,
       }),
     ).toHaveCount(0);
-    await expect(
-      page.getByRole("button", { name: /Escalation Centre \(0\)/i }),
-    ).toBeVisible();
+    await expectEscalationCount(page, 0);
     expect(claimAttempts).toBe(1);
   });
 
@@ -643,13 +652,15 @@ test.describe("ANVAYA Supervisor Dashboard Browser E2E (Live Mode via Route Inte
     page,
   }) => {
     await page.goto("http://127.0.0.1:4173/");
-    await page.getByRole("button", { name: /Integrations & Comms/i }).click();
+    await openSystemTab(page, /Integrations & Comms/i);
     const readiness = page.getByLabel("Real-World Integrations Readiness");
     await expect(readiness).toContainText("Telephony Provider (local_sim)");
+    await expect(readiness).toContainText("Telephony: Disabled");
+    await expect(readiness).toContainText("LiveKit SIP Inbound: Disabled");
     await expect(readiness).toContainText("HIS / EMR Adapter (mock_his)");
-    await expect(readiness).toContainText("SIP Trunk: Not Configured");
-    await expect(readiness).toContainText("LiveKit connectivity: Not verified");
-    await expect(readiness).toContainText("Live PSTN: Blocked (Needs Carrier/DID)");
+    await expect(readiness).toContainText("SIP Trunk: Disabled / Not Configured");
+    await expect(readiness).toContainText("LiveKit connectivity: Disabled / Unverified");
+    await expect(readiness).toContainText("Live PSTN: Disabled (Needs Carrier/DID)");
 
     const history = page.getByLabel("Notification Delivery History");
     await expect(history).toContainText("APPOINTMENT_CONFIRMED");

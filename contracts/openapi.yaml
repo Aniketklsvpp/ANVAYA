@@ -160,6 +160,12 @@ paths:
             schema:
               $ref: "#/components/schemas/StartCallRequest"
       responses:
+        "200":
+          description: Correlated existing active call session attached idempotently
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CallSessionResponse"
         "201":
           description: Call session created
           content:
@@ -170,6 +176,8 @@ paths:
           $ref: "#/components/responses/BadRequestError"
         "401":
           $ref: "#/components/responses/UnauthorizedError"
+        "409":
+          $ref: "#/components/responses/ConflictError"
         "422":
           $ref: "#/components/responses/ValidationError"
 
@@ -2491,17 +2499,33 @@ components:
       properties:
         external_call_sid:
           type: string
-          description: LiveKit room/SIP call identifier
+          description: Primary LiveKit room or SIP call identifier
           example: "lk-room-982341"
+        provider_call_sid:
+          type: string
+          nullable: true
+          description: Provider CallSid for webhook-to-worker correlation
+        sip_call_id:
+          type: string
+          nullable: true
+          description: SIP Call-ID header for SIP-to-LiveKit correlation
+        livekit_room_name:
+          type: string
+          nullable: true
+          description: LiveKit room name for inbound room correlation
         channel:
           type: string
           enum: [PSTN, WEBRTC, WHATSAPP_VOICE]
         caller_number:
           type: string
+          nullable: true
+          maxLength: 256
           description: Unverified caller line ID metadata ONLY (never treated as verification)
           example: "+919876543210"
         dialed_number:
           type: string
+          nullable: true
+          maxLength: 256
           example: "+918040001100"
         language:
           type: string
@@ -3946,6 +3970,10 @@ components:
       properties:
         telephony_provider:
           type: string
+        telephony_enabled:
+          type: boolean
+        livekit_sip_inbound_enabled:
+          type: boolean
         local_voice_worker_ready:
           type: boolean
         livekit_connectivity_ready:
@@ -3960,12 +3988,16 @@ components:
           type: boolean
         fallback_did_configured:
           type: boolean
+        capabilities:
+          type: object
+          additionalProperties:
+            type: boolean
         detail:
           type: string
 
     InboundTelephonyWebhookRequest:
       type: object
-      required: [provider_event_id, external_call_sid, event_type, dialed_number]
+      required: [provider_event_id, external_call_sid, event_type, dialed_number, timestamp_epoch]
       properties:
         provider_event_id:
           type: string
@@ -3974,19 +4006,30 @@ components:
           default: "livekit_sip"
         external_call_sid:
           type: string
+        provider_call_sid:
+          type: string
+          nullable: true
+        sip_call_id:
+          type: string
+          nullable: true
+        livekit_room_name:
+          type: string
+          nullable: true
         event_type:
           type: string
         dialed_number:
           type: string
+          maxLength: 256
         caller_number:
           type: string
           nullable: true
+          maxLength: 256
         language:
           type: string
           default: "en"
         timestamp_epoch:
           type: integer
-          nullable: true
+          minimum: 1
         metadata:
           type: object
           additionalProperties:
@@ -4255,6 +4298,7 @@ components:
         - safety.flagged
         - escalation.created
         - escalation.resolved
+        - escalation.transfer_updated
         - appointment.booked
         - appointment.rescheduled
         - appointment.cancelled

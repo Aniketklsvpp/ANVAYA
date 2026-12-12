@@ -9,6 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.exceptions import AppError
 from app.models.tenant import Branch, Hospital, InboundNumber
 from app.schemas.tenants import BranchListResponse, BranchSummary, HospitalResolutionResponse
+from app.telephony.phone import did_lookup_candidates
 
 
 def _to_branch_summary(branch: Branch) -> BranchSummary:
@@ -43,12 +44,13 @@ async def resolve_hospital(
     branch: Branch | None = None
 
     if did_number:
+        candidates = did_lookup_candidates(did_number)
         res = await db.execute(
             select(InboundNumber, Hospital, Branch)
             .join(Hospital, InboundNumber.hospital_id == Hospital.id)
             .outerjoin(Branch, InboundNumber.branch_id == Branch.id)
             .where(
-                InboundNumber.phone_number == did_number.strip(),
+                InboundNumber.phone_number.in_(candidates),
                 InboundNumber.is_active.is_(True),
                 Hospital.is_active.is_(True),
             )
