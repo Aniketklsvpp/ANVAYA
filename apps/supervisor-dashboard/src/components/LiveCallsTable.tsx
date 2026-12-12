@@ -1,5 +1,7 @@
 import { useMemo, useState, type KeyboardEvent } from "react";
+import { MOTION_CONFIG } from "../motion/timing";
 import type { CallSessionRecord } from "../types/supervisor";
+import { useEntranceActive } from "./Splash";
 import { formatShortId, formatStageLabel, formatTimestampLabel } from "../utils/formatters";
 import { formatDuration } from "../utils/metrics";
 import {
@@ -43,6 +45,7 @@ export function LiveCallsTable({
 }: LiveCallsTableProps) {
   const [statusFilter, setStatusFilter] = useState<StatusFilter>("all");
   const [query, setQuery] = useState("");
+  const entranceActive = useEntranceActive();
 
   const visibleCalls = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -71,43 +74,40 @@ export function LiveCallsTable({
     <section className="panel" aria-label="Live Call Monitoring">
       <div className="panel-header">
         <div>
-          <h2 className="panel-title">
-            <IconPhone size={16} />
-            Live Call Monitoring
-          </h2>
-          <p className="panel-subtitle">Select a call row to inspect details and patient journey state.</p>
+          <h2 className="panel-title">Live Call Monitoring</h2>
+          <p className="panel-subtitle">Select a row to inspect call details and patient journey.</p>
         </div>
-        <span className="mono">{calls.length} sessions</span>
-      </div>
-
-      {calls.length > 0 && (
-        <div className="toolbar-row">
-          <div className="filter-pills" role="group" aria-label="Filter calls by status">
-            {(["all", "active", "escalated", "transferred", "completed", "disconnected"] as const).map((statusKey) => (
-              <button
-                key={statusKey}
-                type="button"
-                className={`filter-pill ${statusFilter === statusKey ? "active" : ""}`}
-                onClick={() => setStatusFilter(statusKey)}
-              >
-                {statusKey === "all"
-                  ? `All (${calls.length})`
-                  : `${statusKey.charAt(0).toUpperCase()}${statusKey.slice(1)} (${
-                      calls.filter((c) => c.callStatus === statusKey).length
-                    })`}
-              </button>
-            ))}
+        {calls.length > 0 && (
+          <div className="toolbar-compact">
+            <select
+              className="select-compact"
+              aria-label="Filter calls by status"
+              value={statusFilter}
+              onChange={(e) => setStatusFilter(e.target.value as StatusFilter)}
+            >
+              {(["all", "active", "escalated", "transferred", "completed", "disconnected"] as const).map(
+                (statusKey) => (
+                  <option key={statusKey} value={statusKey}>
+                    {statusKey === "all"
+                      ? `All (${calls.length})`
+                      : `${statusKey.charAt(0).toUpperCase()}${statusKey.slice(1)} (${
+                          calls.filter((c) => c.callStatus === statusKey).length
+                        })`}
+                  </option>
+                ),
+              )}
+            </select>
+            <input
+              type="search"
+              className="input-compact input-search-minimal"
+              aria-label="Search live calls"
+              placeholder="Search calls…"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+            />
           </div>
-          <input
-            type="search"
-            className="input-compact"
-            aria-label="Search live calls"
-            placeholder="Search ref, lang, stage…"
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-          />
-        </div>
-      )}
+        )}
+      </div>
 
       {calls.length === 0 ? (
         <div className="empty-state">No call sessions recorded yet.</div>
@@ -129,61 +129,65 @@ export function LiveCallsTable({
           }
         />
       ) : (
-        <div className="table-scroll">
-          <table className="data-table">
+        <div className="table-shell">
+          <div className="table-scroll">
+            <table className="data-table">
             <thead>
               <tr>
-                <th scope="col">Call Ref</th>
-                <th scope="col">Campus</th>
-                <th scope="col">Start / Duration</th>
-                <th scope="col">Lang &amp; Verify</th>
-                <th scope="col">Journey Stage</th>
-                <th scope="col">Current Operation</th>
+                <th scope="col">Call Reference</th>
+                <th scope="col">Location</th>
+                <th scope="col">Time</th>
+                <th scope="col">Journey / Activity</th>
                 <th scope="col">Status</th>
               </tr>
             </thead>
             <tbody>
-              {visibleCalls.map((call) => {
+              {visibleCalls.map((call, idx) => {
                 const isSelected = call.callRef === selectedCallRef;
+                const rowDelayMs =
+                  MOTION_CONFIG.liveCallsDelayMs + 80 + idx * MOTION_CONFIG.rowStaggerMs;
                 return (
                   <tr
                     key={call.callRef}
                     tabIndex={0}
                     aria-selected={isSelected}
-                    className={`clickable ${isSelected ? "selected" : ""}`}
+                    className={`clickable ${isSelected ? "selected" : ""} ${
+                      call.callStatus === "escalated" ? "escalated" : ""
+                    } ${entranceActive ? "entrance-table-row" : ""}`.trim()}
+                    style={entranceActive ? { animationDelay: `${rowDelayMs}ms` } : undefined}
                     onClick={() => onSelectCall(call.callRef)}
                     onKeyDown={(e) => handleRowKeyDown(e, call.callRef)}
                   >
-                    <td className="mono" title={call.callRef}>
-                      {formatShortId(call.callRef)}
-                    </td>
-                    <td>
-                      <div title={call.hospitalName}>{formatShortId(call.hospitalName)}</div>
-                      <div className="muted-text" title={call.branchName}>
-                        {formatShortId(call.branchName)}
+                    <td className="call-ref-cell">
+                      <div className="mono call-ref-id" title={call.callRef}>
+                        {formatShortId(call.callRef)}
+                      </div>
+                      <div className="call-ref-meta">
+                        <span>{call.language.toUpperCase()}</span>
+                        <span aria-hidden="true">·</span>
+                        <span className={call.patientVerified ? "verified" : ""}>
+                          {call.patientVerified && <IconShieldCheck size={10} />}
+                          {call.patientVerified ? "Verified" : "Unverified"}
+                        </span>
                       </div>
                     </td>
-                    <td className="mono">
+                    <td
+                      className="call-campus-cell"
+                      title={`${call.hospitalName} — ${call.branchName}`}
+                    >
+                      <div className="call-campus-name">{formatShortId(call.branchName)}</div>
+                    </td>
+                    <td className="mono call-time-cell">
                       <div title={call.startTime}>{formatTimestampLabel(call.startTime)}</div>
                       <div className="muted-text">{formatDuration(call.durationSeconds)}</div>
                     </td>
-                    <td>
-                      <div style={{ display: "flex", flexDirection: "column", gap: 4, alignItems: "flex-start" }}>
-                        <StatusBadge tone="neutral">{call.language}</StatusBadge>
-                        <StatusBadge
-                          tone={call.patientVerified ? "ok" : "neutral"}
-                          icon={call.patientVerified ? <IconShieldCheck size={11} /> : undefined}
-                        >
-                          {call.patientVerified ? "Verified" : "Unverified"}
-                        </StatusBadge>
+                    <td className="call-op-cell">
+                      <div className="call-op-title">{call.currentOperation}</div>
+                      <div className="muted-text">
+                        {formatStageLabel(call.currentJourneyStage)}
                       </div>
                     </td>
-                    <td>{formatStageLabel(call.currentJourneyStage)}</td>
-                    <td>
-                      <div>{call.currentOperation}</div>
-                      <div className="muted-text">{call.conversationStatus}</div>
-                    </td>
-                    <td>
+                    <td className="call-status-cell">
                       <StatusBadge tone={statusTone(call.callStatus)} icon={statusIcon(call.callStatus)}>
                         {call.callStatus}
                       </StatusBadge>
@@ -193,6 +197,7 @@ export function LiveCallsTable({
               })}
             </tbody>
           </table>
+          </div>
         </div>
       )}
     </section>

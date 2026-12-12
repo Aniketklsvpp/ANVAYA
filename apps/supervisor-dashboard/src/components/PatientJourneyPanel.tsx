@@ -78,22 +78,24 @@ export function PatientJourneyPanel({ call }: PatientJourneyPanelProps) {
         })}
       </div>
 
-      <div style={{ marginTop: 14 }}>
-        <div className="kpi-label" style={{ marginBottom: 6 }}>
+      <div className="panel-section-divider">
+        <div className="kpi-label" style={{ marginBottom: 10 }}>
           Stage History
         </div>
         {call.journeyHistory.length === 0 ? (
           <div className="empty-state">No stage transition events recorded yet.</div>
         ) : (
-          call.journeyHistory.map((evt, idx) => (
-            <div key={`${evt.stage}-${idx}`} className="journey-history-row">
-              <span className="mono muted-text" title={evt.timestamp}>
-                {formatTimestampLabel(evt.timestamp)}
-              </span>
-              <strong>{formatStageLabel(evt.stage)}</strong>
-              <span>{evt.note}</span>
-            </div>
-          ))
+          <div className="journey-history-box">
+            {call.journeyHistory.map((evt, idx) => (
+              <div key={`${evt.stage}-${idx}`} className="journey-history-row">
+                <span className="mono muted-text tabular-nums" title={evt.timestamp}>
+                  {formatTimestampLabel(evt.timestamp)}
+                </span>
+                <strong>{formatStageLabel(evt.stage)}</strong>
+                <span>{evt.note}</span>
+              </div>
+            ))}
+          </div>
         )}
       </div>
     </section>

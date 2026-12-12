@@ -46,7 +46,7 @@ export function AuditHistoryPanel({ logs }: AuditHistoryPanelProps) {
         <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
           <input
             type="search"
-            className="input-compact"
+            className="input-compact audit-search-input"
             aria-label="Search audit records"
             placeholder="Filter by call or summary…"
             value={search}
